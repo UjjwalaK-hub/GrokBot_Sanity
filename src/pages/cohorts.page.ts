@@ -61,6 +61,21 @@ export class CohortsPage {
     await this.shell.clickNamed('Delete');
   }
 
+  async assignJourney(journey: string, cohort: string): Promise<void> {
+    await this.open(cohort);
+    // PLACEHOLDER: confirm Assign journey.
+    await this.shell.page.getByRole('button', { name: /assign journey/i }).click({ timeout: this.env.timeouts_ms.action });
+    await this.shell.selectLabeled('Journey', journey);
+    await this.shell.clickNamed('Save');
+  }
+
+  async deleteIfExists(name: string): Promise<void> {
+    await this.openList();
+    if (!(await this.row(name).first().isVisible().catch(() => false))) return;
+    await this.startDelete(name);
+    await this.confirmDeletion();
+  }
+
   async confirmDeletion(): Promise<void> {
     const dialog = this.shell.page.getByRole('dialog');
     await dialog.getByRole('button', { name: /^(delete|confirm)$/i }).click({ timeout: this.env.timeouts_ms.action });

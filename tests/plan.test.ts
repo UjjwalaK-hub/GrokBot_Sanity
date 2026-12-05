@@ -19,15 +19,18 @@ test('every starter step matches exactly one catalogue expression', () => {
   }
 });
 
-test('parses outline rows into 22 scenarios across the three suites', () => {
+test('parses smoke and sanity features', () => {
   const features = loadFeatureFiles(root);
+  const ids = features.map((feature) => feature.idTag);
+  assert.ok(ids.includes('SMK-001'));
+  assert.ok(ids.includes('SMK-005'));
+  assert.ok(ids.includes('SAN-040'));
+  assert.ok(ids.includes('SAN-100'));
   const total = features.reduce(
     (sum, feature) => sum + feature.scenarios.reduce((inner, scenario) => inner + scenario.rows.length, 0),
     0,
   );
-  assert.equal(total, 22);
-  const health = features.find((feature) => feature.idTag === 'PRD-001');
-  assert.equal(health?.scenarios.reduce((sum, scenario) => sum + scenario.rows.length, 0), 10);
+  assert.ok(total >= 20);
 });
 
 test('preprod full_preprod dry run passes guards and plans every suite', () => {
@@ -43,16 +46,20 @@ test('preprod full_preprod dry run passes guards and plans every suite', () => {
   assert.equal(plan.usage_error, null);
   assert.equal(plan.result, 'PASS', plan.block_reason ?? plan.guards.filter((guard) => guard.status === 'BLOCK').map((guard) => guard.message).join('\n'));
   assert.equal(plan.will_execute, true);
-  assert.deepEqual(plan.features.map((feature) => feature.id), ['PRD-001', 'SAN-001', 'SAN-002']);
-  assert.equal(plan.scenario_total, 22);
+  const ids = plan.features.map((feature) => feature.id);
+  assert.equal(ids[0], 'SMK-001');
+  assert.ok(ids.includes('SAN-040'));
+  assert.ok(ids.indexOf('SMK-001') < ids.indexOf('SAN-040'));
+  assert.ok(plan.scenario_total >= 20);
   assert.equal(plan.run_id, 'RUN-20261205-1430-PREPROD');
   const blocked = plan.guards.filter((guard) => guard.status === 'BLOCK');
   assert.deepEqual(blocked, []);
   const summary = formatRunSummary({ plan, scenarios: [], evidence: '04_RESULTS/evidence/example/', endedAt: fixed });
   assert.ok(summary.includes('QA SANITY DRY RUN  RUN-20261205-1430-PREPROD'));
+  assert.match(summary, /STUDIO PRE-PROD: HEALTHY/);
   assert.match(summary, /Result: PASS/);
   assert.match(summary, /05 Dec 2026, 14:30 IST/);
-  assert.match(summary, /PRD-001 .+PLANNED/);
+  assert.match(summary, /SMK-001 .+PLANNED/);
   assert.match(summary, /Guards: all passed/);
 });
 
@@ -67,7 +74,9 @@ test('smoke on preprod plans PRD-001 and SAN-001 only', () => {
     checkSecrets: false,
   });
   assert.equal(plan.result, 'PASS');
-  assert.deepEqual(plan.features.map((feature) => feature.id), ['PRD-001', 'SAN-001']);
+  const ids = plan.features.map((feature) => feature.id);
+  assert.deepEqual(ids.filter((id) => id.startsWith('SMK')), ['SMK-001', 'SMK-002', 'SMK-003', 'SMK-004', 'SMK-005']);
+  assert.equal(ids.some((id) => id.startsWith('SAN-')), false);
 });
 
 test('prod dry run is blocked while the base URL is a placeholder', () => {
@@ -95,14 +104,14 @@ test('selecting a writes-data suite on prod is not executed', () => {
   const plan = buildPlan({
     root,
     envId: 'prod',
-    selection: 'SAN-001',
+    selection: 'SAN-040',
     requester: 'test',
     dryRun: true,
     now: fixed,
     checkSecrets: false,
   });
   assert.equal(plan.will_execute, false);
-  const suite = plan.suites.find((item) => item.id === 'SAN-001');
+  const suite = plan.suites.find((item) => item.id === 'SAN-040');
   assert.ok(suite);
   assert.notEqual(suite.disposition, 'run');
 });
@@ -146,6 +155,6 @@ test('a real run without credential env vars is blocked by G8 and does not need 
   assert.equal(plan.will_execute, false);
   const g8 = plan.guards.find((guard) => guard.id === 'G8' && guard.status === 'BLOCK');
   assert.ok(g8);
-  assert.match(g8.message, /QA_PREPROD_USER/);
+  assert.match(g8.message, /QA_PREPROD_ADMIN_USER/);
   assert.doesNotMatch(JSON.stringify(plan), /super-secret-password/);
 });

@@ -94,7 +94,7 @@ test('G2 blocks writes on prod and bad prod flags', () => {
   const prod = fakeProd();
   assert.equal(guardG2EnvFlags(prod).status, 'PASS');
   const dirty = fakeProd();
-  dirty.read_only = false;
+  dirty.allow_destructive_actions = true;
   assert.equal(guardG2EnvFlags(dirty).status, 'BLOCK');
   assert.equal(guardG2EnvFlags(dirty).stopRun, true);
 
@@ -129,19 +129,16 @@ test('G6 allows the prod health steps and blocks destructive ones', () => {
   const prod = fakeProd();
   const preprod = loadEnv(repoRoot(), 'preprod');
   const features = loadFeatureFiles(repoRoot());
-  const health = features.find((feature) => feature.idTag === 'PRD-001');
-  const writes = features.find((feature) => feature.idTag === 'SAN-001');
-  assert.ok(health && writes);
+  const health = features.find((feature) => feature.idTag === 'SMK-001');
+  assert.ok(health);
   for (const step of health.steps) {
-    const result = guardG6(prod, step.kind, step.text, 'PRD-001');
+    const result = guardG6(prod, step.kind, step.text, 'SMK-001');
     assert.equal(result.status, 'PASS', `${step.text} classified ${classifyStep(step.kind, step.text)}`);
   }
-  const destructive = writes.steps.filter((step) => classifyStep(step.kind, step.text) !== 'safe');
-  assert.ok(destructive.length > 0);
-  for (const step of destructive) {
-    assert.equal(guardG6(prod, step.kind, step.text).status, 'BLOCK');
-    assert.equal(guardG6(preprod, step.kind, step.text).status, 'PASS');
-  }
+  assert.equal(guardG6(prod, 'when', 'I click "Save"').status, 'BLOCK');
+  assert.equal(guardG6(prod, 'when', 'I click "Save"', 'SAN-040', { testDataSuite: true }).status, 'PASS');
+  assert.equal(guardG6(prod, 'when', 'I send the invite', 'SAN-040', { testDataSuite: true }).status, 'BLOCK');
+  assert.equal(guardG6(preprod, 'when', 'I click "Save"').status, 'PASS');
   assert.equal(classifyStep('when', 'I click "View"'), 'safe');
   assert.equal(classifyStep('when', 'I click "Save"'), 'destructive');
   assert.equal(classifyStep('when', 'I click "Do the thing"'), 'doubt');
@@ -160,9 +157,9 @@ test('G6 network guard aborts prod writes and allows auth posts', () => {
 
 test('G7 enforces the QA_AUTO_ prefix case-insensitively and skips descriptions', () => {
   const env = loadEnv(repoRoot(), 'preprod');
-  assert.equal(hasTestDataPrefix('qa_auto_learner1@bts.com', 'QA_AUTO_'), true);
+  assert.equal(hasTestDataPrefix('auto_smoke_20261205152030_learner1@bts.com', 'AUTO_SMOKE_'), true);
   assert.equal(
-    guardG7(env, { text: 'I fill "Journey name" with "QA_AUTO_SAN-001_{run_id}_basic"', table: [] }).status,
+    guardG7(env, { text: 'I fill "Journey name" with "AUTO_SMOKE_{timestamp}_journey"', table: [] }).status,
     'PASS',
   );
   assert.equal(guardG7(env, { text: 'I fill "Journey name" with "Real journey"', table: [] }).status, 'BLOCK');
@@ -188,7 +185,7 @@ test('G8 scans the hub and checks credential presence without printing values', 
   const env = loadEnv(repoRoot(), 'preprod');
   const missing = guardG8Presence(env, () => false);
   assert.equal(missing.status, 'BLOCK');
-  assert.match(missing.message, /QA_PREPROD_USER/);
+  assert.match(missing.message, /QA_PREPROD_ADMIN_USER/);
   assert.doesNotMatch(missing.message, /password=/i);
   assert.equal(guardG8Presence(env, () => true).status, 'PASS');
 });

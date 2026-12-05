@@ -118,7 +118,18 @@ function isSafeNavigation(text: string): boolean {
     /^i am on the ".+" page$/.test(text) ||
     /^i open ".+" from the main navigation$/.test(text) ||
     /^i open the ".+" tab$/.test(text) ||
-    /^i type ".+" into the search field$/.test(text)
+    /^i type ".+" into the search field$/.test(text) ||
+    /^i choose the ".+" app$/.test(text) ||
+    /^i open ".+" from the sidebar$/.test(text) ||
+    text === 'i clear the session cookies' ||
+    text === 'i refresh the page' ||
+    /^i search the user list for ".+"$/.test(text) ||
+    text === 'i open the first user in the list' ||
+    /^i search the media library for ".+"$/.test(text) ||
+    text === 'i view the journey blueprint' ||
+    text === 'i view the cohort blueprint' ||
+    text === 'i open the notification logs' ||
+    text === 'i leave the notification unsent'
   );
 }
 

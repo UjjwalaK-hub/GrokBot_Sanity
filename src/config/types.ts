@@ -2,7 +2,8 @@ export type EnvId = 'preprod' | 'prod';
 export type SuiteMode = 'read-only' | 'writes-data';
 export type Priority = 'P1' | 'P2' | 'P3' | 'P4';
 export type RunStatus = 'PASS' | 'FAIL' | 'BLOCKED';
-export type ScenarioStatus = 'PASS' | 'FAIL' | 'BLOCKED' | 'SKIPPED' | 'PASS (flaky)';
+export type ScenarioStatus = 'PASS' | 'FAIL' | 'BLOCKED' | 'SKIPPED' | 'PASS (flaky)' | 'FLAKY';
+export type RoleName = 'admin' | 'facilitator';
 export type Severity = 'S1' | 'S2' | 'S3' | 'S4';
 export type CaptureMode = 'off' | 'on' | 'retain-on-failure' | 'on-first-retry';
 
@@ -10,6 +11,14 @@ export interface LoginPageConfig {
   heading_text: string;
   email_placeholder: string;
   sign_in_button_text: string;
+}
+
+export interface RoleAuth {
+  role: RoleName;
+  method: 'microsoft_sso' | 'email_password';
+  username_env: string;
+  password_env: string;
+  storage_state_path: string;
 }
 
 export interface EnvAuth {
@@ -33,14 +42,20 @@ export interface EnvConfig {
   display_name: string;
   app_name: string;
   base_url: string;
+  /** Known pre-prod login page. Empty means `base_url` + `/login`. */
+  login_url: string;
   allowed_hosts: string[];
   read_only: boolean;
   allow_destructive_actions: boolean;
   auth: EnvAuth;
+  roles: RoleAuth[];
   test_data: {
     prefix: string;
     name_pattern: string;
     cleanup_after_run: boolean;
+    /** Prod writes are allowed only inside this client. `<...>` blocks prod writes. */
+    designated_client: string;
+    designated_cohort: string;
     test_accounts: { role: string; username_env: string }[];
   };
   timeouts_ms: {

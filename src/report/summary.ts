@@ -1,6 +1,7 @@
 import type { RunStatus, ScenarioResult, ScenarioStatus, Severity } from '../config/types';
 import type { GuardResult } from '../guards/types';
 import type { PlanSuite, RunPlan } from '../plan/build-plan';
+import { healthVerdict } from '../verdict/health';
 import { formatDuration, formatIstSummary } from '../time/ist';
 
 export interface SuiteRollup {
@@ -28,7 +29,7 @@ export function guardsLine(guards: GuardResult[]): string {
 }
 
 export function rollupStatuses(statuses: readonly string[]): RunStatus | 'SKIPPED' {
-  const normalized = statuses.map((status) => (status === 'PASS (flaky)' ? 'PASS' : status));
+  const normalized = statuses.map((status) => (status === 'PASS (flaky)' || status === 'FLAKY' ? 'PASS' : status));
   if (normalized.includes('FAIL')) return 'FAIL';
   if (normalized.includes('BLOCKED')) return 'BLOCKED';
   if (normalized.includes('PASS')) return 'PASS';
@@ -40,7 +41,7 @@ export function suiteRollups(plan: RunPlan, scenarios: ScenarioResult[]): SuiteR
   return plan.suites.map((suite) => {
     const rows = scenarios.filter((scenario) => scenario.suite_id === suite.id);
     if (rows.length === 0) return fromDisposition(suite);
-    const pass = rows.filter((row) => row.status === 'PASS' || row.status === 'PASS (flaky)').length;
+    const pass = rows.filter((row) => row.status === 'PASS' || row.status === 'PASS (flaky)' || row.status === 'FLAKY').length;
     const status = rollupStatuses(rows.map((row) => row.status));
     return { id: suite.id, title: suite.title, status, pass, total: rows.length, reason: suite.reason };
   });
@@ -49,7 +50,7 @@ export function suiteRollups(plan: RunPlan, scenarios: ScenarioResult[]): SuiteR
 export function countScenarios(scenarios: ScenarioResult[]): { total: number; pass: number; fail: number; blocked: number; skipped: number } {
   return {
     total: scenarios.length,
-    pass: scenarios.filter((scenario) => scenario.status === 'PASS' || scenario.status === 'PASS (flaky)').length,
+    pass: scenarios.filter((scenario) => scenario.status === 'PASS' || scenario.status === 'PASS (flaky)' || scenario.status === 'FLAKY').length,
     fail: scenarios.filter((scenario) => scenario.status === 'FAIL').length,
     blocked: scenarios.filter((scenario) => scenario.status === 'BLOCKED').length,
     skipped: scenarios.filter((scenario) => scenario.status === 'SKIPPED').length,
@@ -106,8 +107,17 @@ export function formatRunSummary(input: {
   const suites = suiteRollups(input.plan, input.scenarios);
   const issues = topIssues(input.plan.guards, input.scenarios);
   const duration = formatDuration(Math.max(0, (input.endedAt.getTime() - input.plan.started.getTime()) / 1000));
+  const smokeIds = new Set(input.plan.suites.filter((suite) => suite.tags.some((tag) => tag.toLowerCase() === '@smoke') || suite.id.startsWith('SMK')).map((suite) => suite.id));
+  const verdict = healthVerdict({
+    envId: input.plan.env_id,
+    dryRun: input.plan.dry_run,
+    runBlocked: !input.plan.will_execute && input.plan.result === 'BLOCKED',
+    scenarios: input.scenarios,
+    smokeSuiteIds: smokeIds,
+  });
   const title = input.plan.dry_run ? 'QA SANITY DRY RUN' : 'QA SANITY RUN';
   const lines = [
+    verdict,
     `${title}  ${input.plan.run_id}`,
     `Env: ${input.plan.env_id} (${input.plan.base_url || 'unknown'})   Started: ${formatIstSummary(input.plan.started)}   Duration: ${duration.m}m ${duration.s}s`,
     `Trigger: on demand by ${input.plan.requester}   Selection: ${input.plan.selection}`,
@@ -127,6 +137,7 @@ export function formatRunSummary(input: {
       : ['  (none)']),
     `Evidence: ${input.evidence}`,
   ];
+  if (process.env.QA_REPORT_URL) lines.push(`Report: ${process.env.QA_REPORT_URL}`);
   if (input.plan.dry_run) {
     lines.push('Dry run: features were parsed and guards were evaluated. No browser was opened.');
   }

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
@@ -51,15 +51,32 @@ export function parseFeature(source: string, file: string): ParsedFeature {
 }
 
 export function loadFeatureFiles(root: string): ParsedFeature[] {
-  const dir = join(root, '02_SUITES');
-  const names = readdirSync(dir)
-    .filter((name) => name.endsWith('.feature'))
-    .sort();
-  return names.map((name) => {
-    const file = `02_SUITES/${name}`;
-    const source = readFileSync(join(root, file), 'utf8');
-    return parseFeature(source, file);
-  });
+  const files = listFeatureFiles(root);
+  return files.map((file) => parseFeature(readFileSync(join(root, file), 'utf8'), file));
+}
+
+function listFeatureFiles(root: string): string[] {
+  const found: string[] = [];
+  for (const folder of ['features', '02_SUITES']) {
+    walkFeatures(join(root, folder), folder, found);
+  }
+  return found.sort();
+}
+
+function walkFeatures(absolute: string, relative: string, found: string[]): void {
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(absolute);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    if (name.startsWith('.')) continue;
+    const abs = join(absolute, name);
+    const rel = `${relative}/${name}`;
+    if (statSync(abs).isDirectory()) walkFeatures(abs, rel, found);
+    else if (name.endsWith('.feature')) found.push(rel);
+  }
 }
 
 function featureToParsed(feature: Feature, comments: readonly Comment[], file: string): ParsedFeature {
@@ -190,7 +207,7 @@ function fillTitle(template: string, values: Record<string, string>): string {
 
 export function suiteIdFromTags(tags: string[]): string | null {
   const ids = tags
-    .map((tag) => /^@(SAN|PRD)-\d+$/i.exec(tag)?.[0]?.slice(1) ?? null)
+    .map((tag) => /^@(SMK|SAN|PRD)-\d+$/i.exec(tag)?.[0]?.slice(1) ?? null)
     .filter((tag): tag is string => tag !== null);
   return ids.length === 1 ? ids[0]! : ids.length === 0 ? null : ids.join(',');
 }

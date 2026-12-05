@@ -347,10 +347,10 @@ function stepGuards(env: EnvConfig, suiteId: string, mode: SuiteMode, feature: P
   const warnings: string[] = [];
   let blocked: GuardResult | null = null;
   const prodLike = env.env_id === 'prod' || env.read_only || !env.allow_destructive_actions;
-  const checkPrefix = env.env_id === 'preprod' && mode === 'writes-data';
+  const checkPrefix = !env.read_only && mode === 'writes-data';
   for (const step of feature.steps) {
     if (prodLike) {
-      const g6 = guardG6(env, step.kind, step.text, suiteId);
+      const g6 = guardG6(env, step.kind, step.text, suiteId, { testDataSuite: mode === 'writes-data' });
       if (g6.status !== 'PASS') found.push(g6);
       if (g6.status === 'BLOCK' && !blocked) blocked = g6;
     }

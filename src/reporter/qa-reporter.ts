@@ -6,15 +6,22 @@ import { readStoredPlan } from '../plan/store';
 import { finalizeRun } from '../report/finalize';
 import { guardG9 } from '../guards/guards';
 import { leftoverRecords } from '../runtime/qa-context';
+import { classifyRetry } from '../verdict/flaky';
 
 class QaReporter implements Reporter {
   private scenarios = new Map<string, ScenarioResult>();
 
   onTestEnd(test: TestCase, result: TestResult): void {
     const scenario = readAttachment(result) ?? synthesize(test, result);
-    if (result.status === 'passed' && result.retry > 0) {
-      scenario.status = 'PASS (flaky)';
-      scenario.notes = [scenario.notes, 'Retried once and passed.'].filter(Boolean).join(' ');
+    const classified = classifyRetry({
+      status: result.status === 'passed' || result.status === 'failed' || result.status === 'timedOut' || result.status === 'skipped' || result.status === 'interrupted' ? result.status : 'failed',
+      retry: result.retry,
+      blocked: scenario.status === 'BLOCKED',
+    });
+    if (classified === 'FLAKY') {
+      scenario.status = 'FLAKY';
+      scenario.severity = null;
+      scenario.notes = [scenario.notes, 'FLAKY: passed on the single retry.'].filter(Boolean).join(' ');
     }
     this.scenarios.set(test.id, scenario);
   }
@@ -52,7 +59,7 @@ function synthesize(test: TestCase, result: TestResult): ScenarioResult {
   const blocked = message.startsWith('BLOCKED ');
   return {
     run_id: process.env.QA_RUN_ID ?? '',
-    suite_id: /((?:SAN|PRD)-\d+)/.exec(test.location.file)?.[1] ?? 'UNKNOWN',
+    suite_id: /((?:SMK|SAN|PRD)-\d+)/.exec(test.location.file)?.[1] ?? 'UNKNOWN',
     scenario_no: 0,
     scenario: test.title,
     example_row: null,

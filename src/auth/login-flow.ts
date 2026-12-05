@@ -12,6 +12,8 @@ import { isSignedIn } from './signed-in';
 import { totpCode } from './totp';
 import { LoginPage } from '../pages/login.page';
 import { MicrosoftLoginPage } from '../pages/microsoft-login.page';
+import { resolveRole } from './roles';
+import type { RoleName } from '../config/types';
 
 export function sessionIsFresh(file: string, maxAgeHours: number, now = Date.now()): boolean {
   if (!existsSync(file)) return false;
@@ -56,8 +58,13 @@ export interface LoginOutcome {
  * QA-LOGIN routine. Throws QaBlockedError for MFA, auth failure, env down, or a guard breach.
  * Passwords and TOTP codes are never put on the error message.
  */
-export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnly?: boolean } = {}): Promise<LoginOutcome> {
-  const storage = env.auth.storage_state_path;
+export async function performLogin(
+  page: Page,
+  env: EnvConfig,
+  options: { ssoOnly?: boolean; role?: RoleName } = {},
+): Promise<LoginOutcome> {
+  const role = resolveRole(env, options.role ?? 'admin');
+  const storage = role.storageStatePath;
   if (!options.ssoOnly && sessionIsFresh(storage, env.auth.session_max_age_hours)) {
     await applyStorageState(page.context(), page, storage);
     await page.goto(env.base_url, { waitUntil: 'domcontentloaded', timeout: env.timeouts_ms.navigation });
@@ -66,8 +73,8 @@ export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnl
     await page.context().clearCookies();
   }
 
-  const username = requiredSecret(env.auth.username_env);
-  const password = requiredSecret(env.auth.password_env);
+  const username = requiredSecret(role.usernameEnv);
+  const password = requiredSecret(role.passwordEnv);
   const authFailures: string[] = [];
   const appHost = hostnameOf(env.base_url);
   page.on('response', (response) => {
@@ -79,7 +86,8 @@ export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnl
   const loginPage = new LoginPage(page, env);
   let response;
   try {
-    response = await page.goto(env.base_url, { waitUntil: 'domcontentloaded', timeout: env.timeouts_ms.navigation });
+    const loginTarget = env.login_url || new URL('login', env.base_url).toString();
+    response = await page.goto(loginTarget, { waitUntil: 'domcontentloaded', timeout: env.timeouts_ms.navigation });
   } catch (error) {
     throw blocked('ENV-DOWN', 'S1', `Login page did not load: ${errorName(error)}`, true);
   }
@@ -91,14 +99,14 @@ export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnl
     return { reused: false };
   }
 
-  if (env.auth.method === 'email_password' && !options.ssoOnly) {
+  if (role.method === 'email_password' && !options.ssoOnly) {
     await loginPage.signInWithEmail(username, password);
     await settleOnApp(page, env);
     assertAuthOk(authFailures);
     await saveStorageState(page.context(), storage);
     return { reused: false };
   }
-  if (env.auth.method !== 'microsoft_sso') {
+  if (role.method !== 'microsoft_sso') {
     throw blocked('CONFIG', 'S1', `ENV auth.method is ${env.auth.method}; this step requires Microsoft SSO`, true);
   }
 
@@ -169,6 +177,11 @@ async function completeMicrosoftScreens(page: Page, env: EnvConfig, username: st
     if (host && appHost && host === appHost) return;
     if (host && host !== env.auth.sso_host && host !== 'login.live.com' && host !== 'login.microsoftonline.com' && host !== appHost) {
       throw blocked('GUARD-G3', 'S1', `SSO redirected to ${host}, which is not an allowed host`, true);
+    }
+    const tenant = env.auth.tenant_hint.trim();
+    const tenantInUrl = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(url)?.[0];
+    if (tenant && tenantInUrl && tenantInUrl.toLowerCase() !== tenant.toLowerCase()) {
+      throw blocked('GUARD-G4', 'S1', `Microsoft tenant ${tenantInUrl} does not match the ENV tenant`, true);
     }
     const text = await microsoft.bodyText();
     const screen = classifySsoScreen(text, url, totpConfigured);

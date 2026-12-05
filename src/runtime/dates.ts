@@ -10,6 +10,11 @@ export function isoDateFromToday(days: number, now = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-export function interpolate(text: string, runId: string, suiteId: string): string {
-  return text.replaceAll('{run_id}', runId).replaceAll('{suite_id}', suiteId);
+export function interpolate(text: string, runId: string, suiteId: string, timestamp = ''): string {
+  const prefix = timestamp ? `AUTO_SMOKE_${timestamp}` : 'AUTO_SMOKE_{timestamp}';
+  return text
+    .replaceAll('{run_id}', runId)
+    .replaceAll('{suite_id}', suiteId)
+    .replaceAll('{timestamp}', timestamp || '{timestamp}')
+    .replaceAll('{data_prefix}', prefix);
 }

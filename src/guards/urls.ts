@@ -27,12 +27,28 @@ export function normalizeUrl(raw: string): string | null {
   }
 }
 
-/** Compare the first navigation to base_url, ignoring a single trailing slash. */
+/** Compare two URLs, ignoring a single trailing slash and the hash. */
 export function sameBaseUrl(actual: string, base: string): boolean {
   const left = normalizeUrl(actual);
   const right = normalizeUrl(base);
   if (!left || !right) return false;
   return left === right;
+}
+
+/** The first document may be the base URL or the login page (`/login` or `login_url`). */
+export function isAllowedEntryUrl(actual: string, baseUrl: string, loginUrl: string): boolean {
+  if (containsPlaceholder(actual)) return false;
+  if (sameBaseUrl(actual, baseUrl)) return true;
+  if (loginUrl && sameBaseUrl(actual, loginUrl)) return true;
+  try {
+    const actualUrl = new URL(actual);
+    const base = new URL(baseUrl);
+    if (actualUrl.hostname.toLowerCase() !== base.hostname.toLowerCase()) return false;
+    const path = actualUrl.pathname.replace(/\/+$/, '') || '/';
+    return path === '/login';
+  } catch {
+    return false;
+  }
 }
 
 export function allowedHostSet(env: EnvConfig): Set<string> {

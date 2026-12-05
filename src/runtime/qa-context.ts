@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page, TestInfo } from '@playwright/test';
 import type { EnvConfig, ScenarioResult, ScenarioStatus, Severity } from '../config/types';
@@ -13,6 +13,8 @@ import { readStoredPlan } from '../plan/store';
 import { formatIstStamp } from '../time/ist';
 import { deleteStorageState } from '../auth/login-flow';
 import { interpolate } from './dates';
+import { dataTimestamp } from '../time/ist';
+import { emptyRegistry, leftovers, readCleanupRegistry, registerCreated, registerDeleted, writeCleanupRegistry, type CleanupKind } from '../cleanup/registry';
 import { isQaError, QaAssertionError, QaBlockedError, type QaFailureDetail } from './errors';
 import { maskPasswordFields } from './mask';
 import type { StepKind } from '../gherkin/parse';
@@ -60,6 +62,8 @@ export class QaContext {
   readonly networkHits: NetworkHit[] = [];
   readonly urls: string[] = [];
   private shotCount = 0;
+  private timestamp: string;
+  smoke = false;
 
   private constructor(
     private readonly page: Page,
@@ -71,6 +75,7 @@ export class QaContext {
     this.env = env;
     this.other = other;
     this.runId = runId;
+    this.timestamp = dataTimestamp(new Date());
   }
 
   static async create(page: Page, testInfo: TestInfo): Promise<QaContext> {
@@ -87,6 +92,7 @@ export class QaContext {
     const stored = readStoredPlan(root);
     const runId = stored?.run_id || process.env.QA_RUN_ID || `RUN-LOCAL-${env.env_id.toUpperCase()}`;
     const qa = new QaContext(page, testInfo, env, other, runId);
+    if (stored?.started) qa.timestamp = dataTimestamp(stored.started);
     qa.bindFromPlan(stored, testInfo);
     page.setDefaultTimeout(env.timeouts_ms.action);
     page.setDefaultNavigationTimeout(env.timeouts_ms.navigation);
@@ -98,7 +104,16 @@ export class QaContext {
   }
 
   interpolate(text: string): string {
-    return interpolate(text, this.runId, this.suiteId);
+    return interpolate(text, this.runId, this.suiteId, this.timestamp);
+  }
+
+  dataPrefix(): string {
+    return `${this.env.test_data.prefix}${this.timestamp}`;
+  }
+
+  markAbort(reason: string): void {
+    mkdirSync(join(this.root, '.qa'), { recursive: true });
+    writeFileSync(abortPath(this.root), JSON.stringify({ runId: this.runId, reason }));
   }
 
   keywordKind(keyword: string): StepKind {
@@ -151,16 +166,14 @@ export class QaContext {
     });
   }
 
-  trackCreated(name: string): void {
-    const records = readRecords(this.root, this.runId);
-    if (!records.created.includes(name)) records.created.push(name);
-    writeRecords(this.root, this.runId, records);
+  trackCreated(name: string, kind: CleanupKind = 'other'): void {
+    const current = readCleanupRegistry(recordsPath(this.root, this.runId)) ?? emptyRegistry(this.runId, this.dataPrefix());
+    writeCleanupRegistry(recordsPath(this.root, this.runId), registerCreated(current, name, kind));
   }
 
   trackDeleted(name: string): void {
-    const records = readRecords(this.root, this.runId);
-    if (!records.deleted.includes(name)) records.deleted.push(name);
-    writeRecords(this.root, this.runId, records);
+    const current = readCleanupRegistry(recordsPath(this.root, this.runId)) ?? emptyRegistry(this.runId, this.dataPrefix());
+    writeCleanupRegistry(recordsPath(this.root, this.runId), registerDeleted(current, name));
   }
 
   invalidateSession(): void {
@@ -270,7 +283,7 @@ export class QaContext {
       return;
     }
     const file = testInfo.file ?? '';
-    const fromFile = /((?:SAN|PRD)-\d+)/.exec(file);
+    const fromFile = /((?:SMK|SAN|PRD)-\d+)/.exec(file);
     this.suiteId = fromFile?.[1] ?? 'UNKNOWN';
     this.scenarioName = title;
   }
@@ -506,25 +519,8 @@ function errorDetailFromTest(testInfo: TestInfo): QaFailureDetail | null {
   return { status: 'FAIL', reasonCode: 'ASSERTION', severity: 'S3', message: error.message.slice(0, 500), actual: error.message.slice(0, 500) };
 }
 
-interface RecordFile {
-  created: string[];
-  deleted: string[];
-}
-
-function readRecords(root: string, runId: string): RecordFile {
-  try {
-    return JSON.parse(readFileSync(recordsPath(root, runId), 'utf8')) as RecordFile;
-  } catch {
-    return { created: [], deleted: [] };
-  }
-}
-
-function writeRecords(root: string, runId: string, records: RecordFile): void {
-  mkdirSync(join(root, '.qa'), { recursive: true });
-  writeFileSync(recordsPath(root, runId), `${JSON.stringify(records, null, 2)}\n`);
-}
-
 export function leftoverRecords(root: string, runId: string): string[] {
-  const records = readRecords(root, runId);
-  return records.created.filter((name) => !records.deleted.includes(name));
+  const registry = readCleanupRegistry(recordsPath(root, runId));
+  if (!registry) return [];
+  return leftovers(registry).map((record) => `${record.kind}:${record.name}`);
 }

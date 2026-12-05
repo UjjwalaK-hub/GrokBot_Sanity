@@ -8,9 +8,9 @@ import {
   containsPlaceholder,
   hostIsAllowed,
   hostnameOf,
+  isAllowedEntryUrl,
   isForeignAppHost,
   isHttpUrl,
-  sameBaseUrl,
   urlPath,
 } from './urls';
 
@@ -40,22 +40,24 @@ export function guardG2EnvFlags(env: EnvConfig): GuardResult {
   if (env.env_id !== 'prod') {
     return pass('G2', 'PRE-RUN', 'Not production; writes are governed by the preprod ENV flags');
   }
-  if (env.read_only !== true || env.allow_destructive_actions !== false) {
+  if (env.allow_destructive_actions !== false) {
     return block(
       'G2',
       'PRE-RUN',
       'run',
       true,
-      'Production ENV must set read_only: true and allow_destructive_actions: false',
+      'Production ENV must set allow_destructive_actions: false. Only AUTO_SMOKE_ data in the designated client may be created.',
     );
   }
-  return pass('G2', 'PRE-RUN', 'Production ENV flags are read-only');
+  if (env.read_only) return pass('G2', 'PRE-RUN', 'Production ENV is read-only');
+  return pass('G2', 'PRE-RUN', 'Production allows AUTO_SMOKE_ test data only, inside the designated client');
 }
 
 /** Suite-level G2. Call only for a suite that is about to run on this env. */
 export function guardG2Suite(env: EnvConfig, suite: G2Suite): GuardResult {
   if (env.env_id !== 'prod') {
-    if (suite.mode === 'writes-data' && suite.envAllow.map((item) => item.toLowerCase()).includes('prod')) {
+    const taggedTestData = suite.tags.some((tag) => tag.toLowerCase() === '@test-data');
+    if (suite.mode === 'writes-data' && !taggedTestData && suite.envAllow.map((item) => item.toLowerCase()).includes('prod')) {
       return warn('W1', 'PRE-SUITE', `${suite.id} is writes-data but env_allow lists prod; prod will be refused`);
     }
     return pass('G2', 'PRE-SUITE', `${suite.id} is not running on production`, suite.id);
@@ -64,14 +66,21 @@ export function guardG2Suite(env: EnvConfig, suite: G2Suite): GuardResult {
   const writes = suite.mode === 'writes-data' || tags.includes('@writes-data');
   const preprodOnly = tags.includes('@preprod');
   const prodSafe = tags.includes('@prod-safe');
+  const testData = tags.includes('@test-data');
   const allowed = suite.envAllow.map((item) => item.toLowerCase()).includes('prod');
+  const client = env.test_data.designated_client;
+  if (writes && allowed && testData && !preprodOnly && !containsPlaceholder(client) && client.length > 0) {
+    return pass('G2', 'PRE-SUITE', `${suite.id} may create AUTO_SMOKE_ data in the designated client`, suite.id);
+  }
   if (!allowed || writes || preprodOnly || !prodSafe || suite.mode !== 'read-only') {
     const why = [
       !allowed ? 'prod is not in env_allow' : '',
       writes ? 'mode or tag is writes-data' : '',
       preprodOnly ? 'tagged @preprod' : '',
-      !prodSafe ? 'missing @prod-safe' : '',
-      suite.mode !== 'read-only' ? `mode is ${suite.mode}` : '',
+      !prodSafe && !testData ? 'missing @prod-safe' : '',
+      writes && containsPlaceholder(client) ? 'designated_client is still a placeholder' : '',
+      writes && !testData ? 'writes-data suite is not tagged @test-data' : '',
+      suite.mode !== 'read-only' && !testData ? `mode is ${suite.mode}` : '',
     ]
       .filter(Boolean)
       .join('; ');
@@ -89,6 +98,9 @@ export function guardG3Base(env: EnvConfig, other: EnvConfig | null): GuardResul
       true,
       `base_url is still a placeholder (${env.base_url}). Set it before any ${env.env_id} run.`,
     );
+  }
+  if (env.login_url && containsPlaceholder(env.login_url)) {
+    return block('G3', 'PRE-RUN', 'run', true, `login_url is still a placeholder (${env.login_url}).`);
   }
   const baseHost = hostnameOf(env.base_url);
   if (!baseHost) {
@@ -128,13 +140,13 @@ export function guardG3Navigation(env: EnvConfig, other: EnvConfig | null, nav: 
   }
   const host = hostnameOf(nav.url);
   if (!host) return block('G3', 'ON-URL-CHANGE', 'step', env.env_id === 'prod', `Unparseable URL`, 'S2');
-  if (nav.resourceType === 'document' && nav.isFirstDocument && !sameBaseUrl(nav.url, env.base_url)) {
+  if (nav.resourceType === 'document' && nav.isFirstDocument && !isAllowedEntryUrl(nav.url, env.base_url, env.login_url)) {
     return block(
       'G3',
       'ON-URL-CHANGE',
       'run',
       true,
-      `First URL must be the ENV base_url (${env.base_url}), got ${nav.url}`,
+      `First URL must be the ENV base_url or login page (${env.login_url || env.base_url}), got ${nav.url}`,
     );
   }
   if (!hostIsAllowed(host, env)) {
@@ -229,9 +241,22 @@ export function guardG5(input: {
   return pass('G5', 'PRE-SUITE', `${input.id} is registered, enabled, and allowed`, input.id);
 }
 
-export function guardG6(env: EnvConfig, kind: StepKind, text: string, suiteId?: string): GuardResult {
+const PROD_TEST_DATA_ACTION = /\b(save|create|add|edit|update|delete|archive|publish|reorder|apply|confirm)\b/i;
+const PROD_NEVER = /\b(send|invite|notify|share|email)\b/i;
+
+export function guardG6(
+  env: EnvConfig,
+  kind: StepKind,
+  text: string,
+  suiteId?: string,
+  options?: { testDataSuite?: boolean },
+): GuardResult {
   const prodLike = env.env_id === 'prod' || env.read_only || !env.allow_destructive_actions;
   const action = classifyStep(kind, text);
+  const labelled = /AUTO_SMOKE_|\{timestamp\}|\{data_prefix\}/i.test(text);
+  if (prodLike && options?.testDataSuite && action !== 'safe' && !PROD_NEVER.test(text) && (labelled || PROD_TEST_DATA_ACTION.test(text))) {
+    return pass('G6', 'PRE-STEP', 'Test-data action allowed on the labelled AUTO_SMOKE_ record', suiteId, text);
+  }
   if (!prodLike || action === 'safe') {
     return pass('G6', 'PRE-STEP', `Step allowed (${action})`, suiteId, text);
   }
@@ -249,8 +274,8 @@ export function guardG6(env: EnvConfig, kind: StepKind, text: string, suiteId?: 
 }
 
 export function guardG7(env: EnvConfig, step: Pick<ParsedStep, 'text' | 'table'>, suiteId?: string): GuardResult {
-  if (env.env_id !== 'preprod' || env.read_only) {
-    return pass('G7', 'PRE-STEP', 'Prefix check does not apply', suiteId, step.text);
+  if (env.read_only) {
+    return pass('G7', 'PRE-STEP', 'Prefix check does not apply while the environment is read-only', suiteId, step.text);
   }
   const mentions = recordMentions(step);
   const prefix = env.test_data.prefix;
@@ -290,7 +315,13 @@ export function guardG8Hygiene(root: string): GuardResult {
 }
 
 export function guardG8Presence(env: EnvConfig, isSet: (name: string) => boolean): GuardResult {
-  const required = [env.auth.username_env, env.auth.password_env].filter((name) => name.length > 0);
+  const required = [
+    ...new Set(
+      [env.auth.username_env, env.auth.password_env, ...env.roles.flatMap((role) => [role.username_env, role.password_env])].filter(
+        (name) => name.length > 0,
+      ),
+    ),
+  ];
   const missing = required.filter((name) => !isSet(name));
   if (missing.length > 0) {
     return block(
@@ -306,7 +337,7 @@ export function guardG8Presence(env: EnvConfig, isSet: (name: string) => boolean
 
 export function guardG9(leftovers: string[]): GuardResult {
   if (leftovers.length === 0) {
-    return pass('G9', 'POST-RUN', 'No tracked QA_AUTO_ records left from this run');
+    return pass('G9', 'POST-RUN', 'No tracked AUTO_SMOKE_ records left from this run');
   }
   return warn(
     'G9',

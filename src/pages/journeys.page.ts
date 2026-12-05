@@ -52,6 +52,40 @@ export class JourneysPage {
     await this.shell.clickNamed('Delete');
   }
 
+  async addStage(name: string): Promise<void> {
+    // PLACEHOLDER: confirm Add stage and the stage name field.
+    await this.shell.clickNamed('Add stage');
+    await this.shell.fillLabeled('Stage name', name);
+  }
+
+  async addNode(name: string): Promise<void> {
+    // PLACEHOLDER: confirm Add content / Add node.
+    await this.shell.page.getByRole('button', { name: /add node|add content/i }).click({ timeout: this.env.timeouts_ms.action });
+    await this.shell.fillLabeled('Node name', name);
+  }
+
+  async saveDraft(): Promise<void> {
+    await this.shell.page.getByRole('button', { name: /save draft|^save$/i }).first().click({ timeout: this.env.timeouts_ms.action });
+  }
+
+  async reorderStages(): Promise<void> {
+    // PLACEHOLDER: confirm a Move down control on the first stage. No fixed sleep; auto-wait on the button.
+    await this.shell.page.getByRole('button', { name: /move down|reorder/i }).first().click({ timeout: this.env.timeouts_ms.action });
+  }
+
+  async publish(name: string): Promise<void> {
+    await this.open(name);
+    await this.shell.page.getByRole('button', { name: /^publish$/i }).click({ timeout: this.env.timeouts_ms.action });
+  }
+
+  publishDiff() {
+    return this.shell.page.getByRole('region', { name: /publish diff|changes/i }).or(this.shell.page.getByText(/publish diff/i));
+  }
+
+  publishHistory() {
+    return this.shell.page.getByRole('list', { name: /version history|history/i }).or(this.shell.page.getByText(/version/i));
+  }
+
   async confirmDeletion(): Promise<void> {
     // TODO(user): confirm the dialog wording. Prefer the dialog's destructive button.
     const dialog = this.shell.page.getByRole('dialog');

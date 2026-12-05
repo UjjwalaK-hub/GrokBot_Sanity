@@ -13,7 +13,12 @@ export class LoginPage {
   ) {}
 
   async open(): Promise<void> {
-    await this.page.goto(this.env.base_url, { waitUntil: 'domcontentloaded' });
+    const target = this.env.login_url || new URL('login', this.env.base_url).toString();
+    await this.page.goto(target, { waitUntil: 'domcontentloaded' });
+  }
+
+  card(name: string) {
+    return this.page.getByRole('heading', { name, exact: true }).or(this.page.getByText(name, { exact: true }));
   }
 
   heading() {

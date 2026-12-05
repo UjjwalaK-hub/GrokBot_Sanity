@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
-import type { CaptureMode, EnvConfig, EnvId } from './types';
+import type { CaptureMode, EnvConfig, EnvId, RoleAuth, RoleName } from './types';
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -58,6 +58,7 @@ function normalizeEnv(value: unknown, requested: EnvId, file: string): EnvConfig
     display_name: stringField(value, 'display_name'),
     app_name: stringField(value, 'app_name'),
     base_url: stringField(value, 'base_url'),
+    login_url: optionalString(value, 'login_url'),
     allowed_hosts: stringList(value, 'allowed_hosts'),
     read_only: booleanField(value, 'read_only'),
     allow_destructive_actions: booleanField(value, 'allow_destructive_actions'),
@@ -79,10 +80,13 @@ function normalizeEnv(value: unknown, requested: EnvId, file: string): EnvConfig
       post_login_url_pattern: optionalString(auth, 'post_login_url_pattern'),
       post_login_marker: optionalString(auth, 'post_login_marker'),
     },
+    roles: roleList(value.roles),
     test_data: {
       prefix: stringField(testData, 'prefix'),
       name_pattern: optionalString(testData, 'name_pattern'),
       cleanup_after_run: booleanField(testData, 'cleanup_after_run'),
+      designated_client: optionalString(testData, 'designated_client'),
+      designated_cohort: optionalString(testData, 'designated_cohort'),
       test_accounts: accountList(testData),
     },
     timeouts_ms: {
@@ -114,6 +118,28 @@ function captureMode(value: unknown, label: string): CaptureMode {
   if (value === true || value === 'on') return 'on';
   if (value === 'retain-on-failure' || value === 'on-first-retry') return value;
   throw new ConfigError(`${label} is not a Playwright capture mode`);
+}
+
+function roleList(value: unknown): RoleAuth[] {
+  if (value == null) return [];
+  if (!isRecord(value)) throw new ConfigError('roles must be a mapping of admin and facilitator');
+  const roles: RoleAuth[] = [];
+  for (const role of ['admin', 'facilitator'] as const) {
+    const item = value[role];
+    if (!isRecord(item)) continue;
+    const method = stringField(item, 'method');
+    if (method !== 'microsoft_sso' && method !== 'email_password') {
+      throw new ConfigError(`roles.${role}.method must be microsoft_sso or email_password`);
+    }
+    roles.push({
+      role: role as RoleName,
+      method,
+      username_env: stringField(item, 'username_env'),
+      password_env: stringField(item, 'password_env'),
+      storage_state_path: stringField(item, 'storage_state_path'),
+    });
+  }
+  return roles;
 }
 
 function accountList(testData: Record<string, unknown>): { role: string; username_env: string }[] {

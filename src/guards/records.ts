@@ -43,6 +43,19 @@ export function recordMentions(step: Pick<ParsedStep, 'text' | 'table'>): Record
   const del = /^I delete the (?:journey|cohort) "([^"]+)"/i.exec(text);
   if (del?.[1]) mentions.push({ value: del[1], reason: 'delete target' });
 
+  const created = /^I (?:add|create|apply) (?:a |the )?(?:stage|content node|basic blueprint rule|cohort blueprint override|notification plan|notification item) named "([^"]+)"/i.exec(text);
+  if (created?.[1]) mentions.push({ value: created[1], reason: 'created record' });
+
+  const publish = /^I publish the journey "([^"]+)"/i.exec(text);
+  if (publish?.[1]) mentions.push({ value: publish[1], reason: 'publish target' });
+
+  const assign = /^I assign the journey "([^"]+)" to the cohort "([^"]+)"/i.exec(text);
+  if (assign?.[1]) mentions.push({ value: assign[1], reason: 'assigned journey' });
+  if (assign?.[2]) mentions.push({ value: assign[2], reason: 'assigned cohort' });
+
+  const sim = /^I open the Studio sim integration "([^"]+)"/i.exec(text);
+  if (sim?.[1]) mentions.push({ value: sim[1], reason: 'sim label' });
+
   const selected = /^I select "([^"]+)" in "([^"]+)"$/i.exec(text);
   if (selected) {
     const value = selected[1] ?? '';
@@ -72,5 +85,5 @@ export function hasTestDataPrefix(value: string, prefix: string): boolean {
 }
 
 export function includesRunId(value: string): boolean {
-  return value.includes('{run_id}') || /RUN-\d{8}-\d{4}-/i.test(value);
+  return value.includes('{run_id}') || value.includes('{timestamp}') || /RUN-\d{8}-\d{4}-/i.test(value) || /AUTO_SMOKE_\d{8}/i.test(value);
 }

@@ -9,7 +9,11 @@
   },
   "scripts": {
     "qa": "tsx src/cli.ts run",
-    "dry-run": "tsx src/cli.ts dry-run --env preprod --selection full_preprod",
+    "test:smoke": "tsx src/cli.ts run --selection smoke",
+    "test:sanity": "tsx src/cli.ts run --selection sanity",
+    "test:all": "tsx src/cli.ts run --selection all",
+    "report": "tsx src/cli.ts report",
+    "dry-run": "tsx src/cli.ts dry-run --env preprod --selection all",
     "auth:preprod": "tsx src/cli.ts auth --env preprod --headed",
     "auth:prod": "tsx src/cli.ts auth --env prod --headed",
     "append-run-log": "tsx src/cli.ts append-run-log",

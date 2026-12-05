@@ -21,32 +21,41 @@ try {
   // Keep the defaults when the ENV file cannot be read at config load.
 }
 
-const projects = features.map((feature, index) => {
-  const previous = index > 0 ? features[index - 1] : undefined;
-  const testDir = defineBddConfig({
+const browserUse = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1440, height: 900 },
+  video,
+  trace,
+  screenshot: 'only-on-failure' as const,
+};
+
+const featureProjects = features.map((feature) => ({
+  name: feature.id,
+  testDir: defineBddConfig({
     features: feature.file,
     steps: ['src/fixtures.ts', 'src/steps/**/*.ts'],
     outputDir: `.features-gen/${feature.id}`,
-  });
-  return {
-    name: feature.id,
-    testDir,
-    dependencies: previous ? [previous.id] : [],
-    use: {
-      ...devices['Desktop Chrome'],
-      viewport: { width: 1440, height: 900 },
-      video,
-      trace,
-      screenshot: 'only-on-failure' as const,
-    },
-  };
-});
+  }),
+  dependencies: ['setup-auth'],
+  use: browserUse,
+}));
+
+const projects = [
+  {
+    name: 'setup-auth',
+    testDir: './src/auth',
+    testMatch: /auth\.setup\.ts/,
+    use: browserUse,
+  },
+  ...featureProjects,
+];
 
 export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 1,
-  timeout: 180_000,
+  timeout: 90_000,
+  globalTeardown: './src/runtime/global-teardown.ts',
   forbidOnly: Boolean(process.env.CI),
   reporter: [
     ['list'],

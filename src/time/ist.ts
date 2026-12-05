@@ -6,6 +6,7 @@ export interface IstParts {
   day: string;
   hour: string;
   minute: string;
+  second: string;
   monthShort: string;
 }
 
@@ -17,6 +18,7 @@ export function istParts(date: Date): IstParts {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
     hourCycle: 'h23',
   }).formatToParts(date);
   const monthShort = new Intl.DateTimeFormat('en-GB', {
@@ -33,8 +35,15 @@ export function istParts(date: Date): IstParts {
     day: pick('day'),
     hour,
     minute: pick('minute'),
+    second: pick('second') || '00',
     monthShort,
   };
+}
+
+/** `YYYYMMDDHHMMSS` in IST. Used inside `AUTO_SMOKE_<timestamp>`. */
+export function dataTimestamp(date: Date): string {
+  const p = istParts(date);
+  return `${p.year}${p.month}${p.day}${p.hour}${p.minute}${p.second}`;
 }
 
 /** `YYYY-MM-DD HH:MM IST` */

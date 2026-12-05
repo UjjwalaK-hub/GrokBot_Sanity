@@ -1,12 +1,12 @@
-# On-demand BTS Studio Admin sanity run. Nothing here is scheduled.
-# Prod stays blocked until 01_ENV/ENV-PROD.yaml replaces <PROD_BASE_URL> and <PROD_HOST>.
+# Smoke runs on a weekday schedule (09:00 IST). Sanity and prod stay manual.
+# Prod create/publish stays blocked until ENV-PROD.yaml has a real URL and TEST_CLIENT.
 name: QA sanity
 
 on:
   workflow_dispatch:
     inputs:
       env:
-        description: Environment. prod is blocked until ENV-PROD.yaml has a real base URL.
+        description: Environment
         required: true
         type: choice
         options:
@@ -14,23 +14,25 @@ on:
           - prod
         default: preprod
       selection:
-        description: smoke, prod_health, full_preprod, all, a suite id, or a @tag
+        description: smoke, sanity, all, prod_health, or a suite id
         required: true
         type: string
         default: smoke
+  schedule:
+    - cron: '30 3 * * 1-5'
 
 permissions:
   contents: read
 
 concurrency:
-  group: qa-sanity-${{ github.ref }}-${{ inputs.env }}-${{ inputs.selection }}
+  group: qa-sanity-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
   sanity:
-    name: Sanity (${{ inputs.env }} / ${{ inputs.selection }})
+    name: Sanity
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,23 +49,41 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run sanity suite
+      - name: Run suite
         env:
-          ENV: ${{ inputs.env }}
-          QA_REQUESTER: ${{ github.actor }}
+          ENV: ${{ github.event_name == 'schedule' && 'preprod' || inputs.env }}
+          QA_REQUESTER: ${{ github.actor || 'schedule' }}
+          QA_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          QA_PREPROD_ADMIN_USER: ${{ secrets.QA_PREPROD_ADMIN_USER }}
+          QA_PREPROD_ADMIN_PASSWORD: ${{ secrets.QA_PREPROD_ADMIN_PASSWORD }}
+          QA_PREPROD_FACILITATOR_USER: ${{ secrets.QA_PREPROD_FACILITATOR_USER }}
+          QA_PREPROD_FACILITATOR_PASSWORD: ${{ secrets.QA_PREPROD_FACILITATOR_PASSWORD }}
           QA_PREPROD_USER: ${{ secrets.QA_PREPROD_USER }}
           QA_PREPROD_PASSWORD: ${{ secrets.QA_PREPROD_PASSWORD }}
+          QA_PROD_ADMIN_USER: ${{ secrets.QA_PROD_ADMIN_USER }}
+          QA_PROD_ADMIN_PASSWORD: ${{ secrets.QA_PROD_ADMIN_PASSWORD }}
+          QA_PROD_FACILITATOR_USER: ${{ secrets.QA_PROD_FACILITATOR_USER }}
+          QA_PROD_FACILITATOR_PASSWORD: ${{ secrets.QA_PROD_FACILITATOR_PASSWORD }}
           QA_PROD_USER: ${{ secrets.QA_PROD_USER }}
           QA_PROD_PASSWORD: ${{ secrets.QA_PROD_PASSWORD }}
           QA_NOTIFY: ${{ secrets.QA_NOTIFY }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: npm run qa -- --selection "${{ inputs.selection }}"
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            npm run test:smoke
+          elif [ "${{ inputs.selection }}" = "sanity" ]; then
+            npm run test:sanity
+          elif [ "${{ inputs.selection }}" = "all" ]; then
+            npm run test:all
+          else
+            npm run qa -- --selection "${{ inputs.selection }}"
+          fi
 
       - name: Upload report and evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-sanity-${{ inputs.env }}-${{ github.run_id }}
+          name: qa-sanity-${{ github.run_id }}
           if-no-files-found: warn
           path: |
             playwright-report/
@@ -71,3 +91,4 @@ jobs:
             04_RESULTS/latest-summary.json
             04_RESULTS/latest-summary.txt
             04_RESULTS/RUN-LOG.md
+            reports/

@@ -60,10 +60,22 @@ async function run(argv: string[]): Promise<number> {
     console.log(appended.appended ? `Appended ${results.run_id}` : `Already logged ${results.run_id}`);
     return 0;
   }
+  if (flags.command === 'report') {
+    const summary = join(root, '04_RESULTS', 'latest-summary.txt');
+    try {
+      console.log(readFileSync(summary, 'utf8'));
+    } catch {
+      console.log('No summary yet. Run npm run test:all first.');
+    }
+    console.log('HTML report: playwright-report/index.html');
+    console.log('Open it with: npx playwright show-report');
+    return 0;
+  }
   if (flags.command === 'auth') {
     const { runAuthCli } = await import('./auth/login-flow');
     return runAuthCli({ root, envId: resolveEnv(flags), headed: flags.headed });
   }
+  applyLegacyCredentialAliases();
   const dryRun = flags.command === 'dry-run' || flags.dryRun;
   const envId = resolveEnv(flags);
   const selection = flags.selection ?? '';
@@ -112,6 +124,18 @@ async function run(argv: string[]): Promise<number> {
   const results = JSON.parse(readFileSync(summaryPath, 'utf8')) as ResultsFile;
   console.log(`Summary: ${summaryPath}`);
   return results.result === 'PASS' && tested === 0 ? 0 : 1;
+}
+
+function applyLegacyCredentialAliases(): void {
+  const pairs: [string, string][] = [
+    ['QA_PREPROD_ADMIN_USER', 'QA_PREPROD_USER'],
+    ['QA_PREPROD_ADMIN_PASSWORD', 'QA_PREPROD_PASSWORD'],
+    ['QA_PROD_ADMIN_USER', 'QA_PROD_USER'],
+    ['QA_PROD_ADMIN_PASSWORD', 'QA_PROD_PASSWORD'],
+  ];
+  for (const [target, legacy] of pairs) {
+    if (!process.env[target] && process.env[legacy]) process.env[target] = process.env[legacy];
+  }
 }
 
 function resolveEnv(flags: Flags): string {
@@ -209,7 +233,8 @@ function helpText(): string {
     '  npm run dry-run',
     '  npm run auth:preprod',
     '',
-    'Commands: run | dry-run | auth | append-run-log',
+    'Commands: run | dry-run | auth | report | append-run-log',
+    '  npm run test:smoke | test:sanity | test:all',
     '  --env preprod|prod       overrides ENV and QA_ENV',
     '  --selection <name>       smoke | prod_health | full_preprod | all | SAN-001 | @smoke',
     '  --requester <name>       who asked (default QA_REQUESTER or local)',
