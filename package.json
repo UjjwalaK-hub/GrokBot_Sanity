@@ -1,0 +1,45 @@
+{
+  "name": "grokbot_sanity",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright smoke and sanity suite for BTS Studio.",
+  "engines": {
+    "node": ">=20.18"
+  },
+  "scripts": {
+    "bddgen": "bddgen",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "tsx --test utils/health-verdict.test.ts utils/slack.test.ts utils/safety.test.ts utils/catalog.test.ts",
+    "test:smoke": "tsx scripts/run-suite.ts smoke",
+    "test:sanity": "tsx scripts/run-suite.ts sanity",
+    "test:all": "tsx scripts/run-suite.ts all",
+    "test": "tsx scripts/run-suite.ts all",
+    "report": "tsx scripts/report.ts",
+    "report:html": "playwright show-report reports/playwright-html"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/UjjwalaK-hub/GrokBot_Sanity.git"
+  },
+  "keywords": [
+    "playwright",
+    "bdd",
+    "bts-studio"
+  ],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/UjjwalaK-hub/GrokBot_Sanity/issues"
+  },
+  "homepage": "https://github.com/UjjwalaK-hub/GrokBot_Sanity#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "allure": "^3.33.0",
+    "allure-playwright": "^3.16.0",
+    "dotenv": "^18.0.10",
+    "playwright-bdd": "^9.2.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

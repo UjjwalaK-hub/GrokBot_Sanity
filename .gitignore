@@ -1,0 +1,24 @@
+node_modules/
+dist/
+*.log
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+
+# Generated BDD specs. `bddgen` recreates these from features/ and steps/.
+.features-gen/
+
+# Playwright and Allure output. May contain screenshots, traces, and session data.
+test-results/
+playwright-report/
+blob-report/
+allure-results/
+allure-report/
+reports/**
+!reports/.gitkeep
+
+# Saved login state can contain session tokens.
+storage/**
+!storage/.gitkeep

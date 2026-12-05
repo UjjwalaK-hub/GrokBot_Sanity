@@ -1,0 +1,107 @@
+name: BTS Studio QA
+
+on:
+  pull_request:
+  schedule:
+    # 02:30 UTC is 08:00 Asia/Kolkata, Monday through Friday. Pre-prod only.
+    - cron: '30 2 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options:
+          - pre-prod
+          - prod
+        default: pre-prod
+      suite:
+        description: Suite to run
+        type: choice
+        options:
+          - smoke
+          - sanity
+          - all
+        default: all
+      read_only:
+        description: Skip create and publish steps
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-qa-${{ github.ref }}-${{ github.event_name }}-${{ inputs.environment || 'pre-prod' }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck and unit tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run bddgen
+      - run: npm run test:unit
+      - run: npx playwright test --list
+
+  qa:
+    name: Run suite
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'schedule' && 'pre-prod' || inputs.environment }}
+    env:
+      ENV_NAME: ${{ (github.event_name == 'schedule' || inputs.environment != 'prod') && 'PRE-PROD' || 'PROD' }}
+      READ_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.read_only && 'true' || 'false' }}
+      DRY_RUN: 'false'
+      BASE_URL: ${{ secrets.BASE_URL }}
+      ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+      FACILITATOR_EMAIL: ${{ secrets.FACILITATOR_EMAIL }}
+      FACILITATOR_PASSWORD: ${{ secrets.FACILITATOR_PASSWORD }}
+      TEST_CLIENT_NAME: ${{ secrets.TEST_CLIENT_NAME }}
+      SIM_ACTIVITY_NAME: ${{ secrets.SIM_ACTIVITY_NAME }}
+      MEDIA_SEARCH_TERM: ${{ secrets.MEDIA_SEARCH_TERM }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Require environment secrets
+        run: |
+          if [ -z "$BASE_URL" ] || [ -z "$ADMIN_EMAIL" ] || [ -z "$ADMIN_PASSWORD" ]; then
+            echo "STUDIO ${ENV_NAME}: NOT CONFIGURED (missing GitHub environment secrets)"
+            exit 1
+          fi
+          echo "Running ${SUITE} against ${ENV_NAME}"
+        env:
+          SUITE: ${{ github.event_name == 'schedule' && 'all' || inputs.suite }}
+      - name: Run the suite
+        run: npm run "test:${SUITE}"
+        env:
+          SUITE: ${{ github.event_name == 'schedule' && 'all' || inputs.suite }}
+      - name: Generate Allure report
+        if: always()
+        run: npx allure generate allure-results --clean -o allure-report || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-qa-evidence
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            allure-results
+            allure-report
+            reports
+            test-results
