@@ -35,6 +35,8 @@ Cross-environment note for **G3**: hosts listed in both ENV allow-lists (the Mic
 
 **G4** checks the credential env-var *names* (`QA_PREPROD_` / `QA_PROD_`) before login, and the URL host plus env marker after login.
 
+**G6** on production still blocks send, invite, notify, share, and email. Create, save, publish, archive, and delete are allowed only for names that start with `AUTO_SMOKE_<timestamp>` and only inside `designated_client`. `READ_ONLY=1` or `DRY_RUN=1` skips those write scenarios entirely.
+
 **G7** compares `test_data.prefix` case-insensitively. The required shape is `AUTO_SMOKE_<timestamp>_...`. Description, date, and validation-message strings are not record identifiers. Leaving a field empty on purpose is not record creation.
 
 ## 3. Soft checks (warn, don't block)
