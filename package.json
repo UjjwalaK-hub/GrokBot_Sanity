@@ -1,0 +1,42 @@
+{
+  "name": "bts-studio-qa-hub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "On-demand QA sanity runner for BTS Studio Admin. Playwright + Cucumber over the shared hub files.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "qa": "tsx src/cli.ts run",
+    "dry-run": "tsx src/cli.ts dry-run --env preprod --selection full_preprod",
+    "auth:preprod": "tsx src/cli.ts auth --env preprod --headed",
+    "auth:prod": "tsx src/cli.ts auth --env prod --headed",
+    "append-run-log": "tsx src/cli.ts append-run-log",
+    "bddgen": "bddgen",
+    "test:live": "playwright test",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:guards": "tsx --test tests/*.test.ts",
+    "check": "npm run lint && npm run typecheck && npm test && npm run dry-run"
+  },
+  "dependencies": {
+    "@cucumber/cucumber-expressions": "^18.0.1",
+    "@cucumber/gherkin": "^32.0.0",
+    "@cucumber/messages": "^27.0.0",
+    "@playwright/test": "^1.57.0",
+    "js-yaml": "^4.1.0",
+    "otpauth": "^9.4.0",
+    "playwright-bdd": "^9.2.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.16.0",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.10.0",
+    "eslint": "^9.16.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.18.0"
+  }
+}

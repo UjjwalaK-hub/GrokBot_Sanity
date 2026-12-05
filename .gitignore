@@ -1,0 +1,12 @@
+.auth/
+.env
+04_RESULTS/evidence/
+04_RESULTS/latest-summary.json
+04_RESULTS/latest-summary.txt
+test-results/
+playwright-report/
+node_modules/
+.features-gen/
+.qa/
+dist/
+coverage/

@@ -1,0 +1,70 @@
+# =====================================================================
+# SUITE-REGISTRY : the single source of truth for what may run where.
+# A feature file that is NOT registered here is NEVER run (QA-GUARDS G5).
+# Consumed by the AI orchestrator (ORCH-PROMPT) and by Playwright/Cucumber
+# (filter features by env + tags). Keys are snake_case and STABLE.
+#
+# Field reference
+#   id            unique, matches the Feature tag (@SAN-001) and file prefix
+#   file          path relative to the hub root
+#   title         human name
+#   env_allow     list of env_id values from 01_ENV (preprod | prod)
+#   mode          read-only | writes-data   (writes-data can NEVER list prod)
+#   tags          extra tags, must also appear on the Feature line
+#   priority      P1 (run first) .. P4; ties run in registry order
+#   enabled       false = skipped and reported as SKIPPED
+#   owner         who to ask about this suite
+#   stop_on_s1    abort the rest of the run if this suite hits an S1
+#   timeout_min   max wall-clock minutes for the whole suite
+# =====================================================================
+schema_version: 1
+
+defaults:
+  priority_order: [P1, P2, P3, P4]
+  continue_on_failure: true          # keep going unless an S1 is raised
+  stop_on_s1: true
+  timeout_min: 20
+
+suites:
+  - id: PRD-001
+    file: 02_SUITES/PRD-001_Platform-Health.feature
+    title: "Platform Health (prod-safe)"
+    env_allow: [preprod, prod]
+    mode: read-only
+    tags: ["@prod-safe", "@smoke", "@P1"]
+    priority: P1
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: true
+    timeout_min: 10
+
+  - id: SAN-001
+    file: 02_SUITES/SAN-001_Journey-Creation.feature
+    title: "Journey Creation"
+    env_allow: [preprod]
+    mode: writes-data
+    tags: ["@preprod", "@writes-data", "@smoke", "@P1"]
+    priority: P1
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: true
+    timeout_min: 20
+
+  - id: SAN-002
+    file: 02_SUITES/SAN-002_Cohort-Setup.feature
+    title: "Cohort Setup"
+    env_allow: [preprod]
+    mode: writes-data
+    tags: ["@preprod", "@writes-data", "@P2"]
+    priority: P2
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: true
+    timeout_min: 20
+    depends_on: [SAN-001]            # optional: needs a journey to exist (it creates its own if missing)
+
+# Named selections you can ask for by name, e.g. "run smoke on preprod"
+selections:
+  smoke: { tags_any: ["@smoke"] }
+  prod_health: { ids: [PRD-001] }
+  full_preprod: { env: preprod, all_enabled: true }

@@ -1,0 +1,73 @@
+# On-demand BTS Studio Admin sanity run. Nothing here is scheduled.
+# Prod stays blocked until 01_ENV/ENV-PROD.yaml replaces <PROD_BASE_URL> and <PROD_HOST>.
+name: QA sanity
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Environment. prod is blocked until ENV-PROD.yaml has a real base URL.
+        required: true
+        type: choice
+        options:
+          - preprod
+          - prod
+        default: preprod
+      selection:
+        description: smoke, prod_health, full_preprod, all, a suite id, or a @tag
+        required: true
+        type: string
+        default: smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-sanity-${{ github.ref }}-${{ inputs.env }}-${{ inputs.selection }}
+  cancel-in-progress: false
+
+jobs:
+  sanity:
+    name: Sanity (${{ inputs.env }} / ${{ inputs.selection }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run sanity suite
+        env:
+          ENV: ${{ inputs.env }}
+          QA_REQUESTER: ${{ github.actor }}
+          QA_PREPROD_USER: ${{ secrets.QA_PREPROD_USER }}
+          QA_PREPROD_PASSWORD: ${{ secrets.QA_PREPROD_PASSWORD }}
+          QA_PROD_USER: ${{ secrets.QA_PROD_USER }}
+          QA_PROD_PASSWORD: ${{ secrets.QA_PROD_PASSWORD }}
+          QA_NOTIFY: ${{ secrets.QA_NOTIFY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: npm run qa -- --selection "${{ inputs.selection }}"
+
+      - name: Upload report and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-sanity-${{ inputs.env }}-${{ github.run_id }}
+          if-no-files-found: warn
+          path: |
+            playwright-report/
+            04_RESULTS/evidence/
+            04_RESULTS/latest-summary.json
+            04_RESULTS/latest-summary.txt
+            04_RESULTS/RUN-LOG.md
