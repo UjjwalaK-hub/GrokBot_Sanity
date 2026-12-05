@@ -1,0 +1,28 @@
+{
+  "name": "grokbot-sanity",
+  "private": true,
+  "type": "module",
+  "description": "GrokBOT: smart AI sanity testing agent and Playwright/API runner for BTS Studio",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "dev": "agent-sdk dev",
+    "validate": "agent-sdk validate --dir .",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
+    "test:unit": "node --import tsx --test tests/policy.test.ts tests/history.test.ts",
+    "mock": "tsx mock/serve.ts",
+    "setup:browsers": "playwright install chromium"
+  },
+  "dependencies": {
+    "@grok/agent-sdk": "^0.7.7",
+    "playwright": "^1.65.2",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3"
+  }
+}
