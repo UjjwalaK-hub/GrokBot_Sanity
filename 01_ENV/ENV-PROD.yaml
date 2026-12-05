@@ -1,48 +1,71 @@
-# =====================================================================
-# ENV-PROD : BTS Studio Admin, PRODUCTION
-# PRODUCTION IS READ-ONLY. QA-GUARDS hard-block any writes-data suite
-# and any destructive action here. Same keys as ENV-PREPROD.yaml.
-# NEVER put credentials here. Secrets are referenced by env var name.
-# =====================================================================
+# ENV-PROD : BTS Studio production.
+# The production URL is not known. Runs stay blocked while base_url is a placeholder.
+# Production is read-only unless QA_ALLOW_PROD_WRITES is set, and even then a write
+# may target only the designated test client and cohort named by the env vars below.
+# DRY_RUN and READ_ONLY override this file and disable create/publish.
 schema_version: 1
 env_id: prod
-display_name: "BTS Studio Admin - PRODUCTION"
-app_name: "BTS Studio Admin"
+display_name: "BTS Studio - PRODUCTION"
+app_name: "BTS Studio"
 
-base_url: "<PROD_BASE_URL>"          # TODO(user): REQUIRED. Runs are BLOCKED while this placeholder remains.
+base_url: "<PROD_BASE_URL>"
 allowed_hosts:
-  - "<PROD_HOST>"                    # TODO(user): e.g. admin.bts-studio.com
+  - "<PROD_HOST>"
   - login.microsoftonline.com
   - login.live.com
   - aadcdn.msftauth.net
 
-read_only: true                      # HARD RULE. Do not change.
-allow_destructive_actions: false     # HARD RULE. Do not change.
+read_only: true
+allow_destructive_actions: false
 
 auth:
   method: microsoft_sso
-  sso_button_text: "Sign in with Microsoft"   # TODO(user): confirm prod login page matches pre-prod
+  methods: [microsoft_sso, email_password]
+  sso_button_text: "TODO_CONFIRM_LOCATOR: Microsoft SSO control"
   sso_host: "login.microsoftonline.com"
-  tenant_hint: ""                    # TODO(user)
-  username_env: QA_PROD_USER
-  password_env: QA_PROD_PASSWORD
-  totp_secret_env: ""
-  storage_state_path: ".auth/prod.storageState.json"
+  tenant_hint: ""
+  username_env: QA_PROD_ADMIN_USER
+  password_env: QA_PROD_ADMIN_PASSWORD
+  totp_secret_env: QA_PROD_ADMIN_TOTP
+  storage_state_path: ".auth/prod-admin.storageState.json"
   session_max_age_hours: 8
+  login_path: "TODO_CONFIRM_LOCATOR: prod login path"
   login_page:
-    heading_text: "Sign in to your account"
-    email_placeholder: "you@bts.com"
-    sign_in_button_text: "Sign in"
-  post_login_url_pattern: ""         # TODO(user)
-  post_login_marker: ""              # TODO(user)
+    heading_text: "TODO_CONFIRM_LOCATOR: login page heading"
+    email_placeholder: "TODO_CONFIRM_LOCATOR: email field on the login page"
+    sign_in_button_text: "TODO_CONFIRM_LOCATOR: email/password submit control"
+  post_login_url_pattern: "TODO_CONFIRM_LOCATOR: post-login landing route"
+  post_login_marker: "TODO_CONFIRM_LOCATOR: signed-in marker visible only after login"
+  roles:
+    - id: admin
+      username_env: QA_PROD_ADMIN_USER
+      password_env: QA_PROD_ADMIN_PASSWORD
+      totp_secret_env: QA_PROD_ADMIN_TOTP
+      storage_state_path: ".auth/prod-admin.storageState.json"
+    - id: facilitator
+      username_env: QA_PROD_FACILITATOR_USER
+      password_env: QA_PROD_FACILITATOR_PASSWORD
+      totp_secret_env: QA_PROD_FACILITATOR_TOTP
+      storage_state_path: ".auth/prod-facilitator.storageState.json"
 
 test_data:
-  prefix: "QA_AUTO_"                 # informational only; nothing is created on prod
-  name_pattern: ""
-  cleanup_after_run: false
+  prefix: "AUTO_SMOKE_"
+  name_pattern: "AUTO_SMOKE_{stamp}"
+  cleanup_after_run: true
+  prefixes_by_tag:
+    smoke: "AUTO_SMOKE_"
+    sanity: "AUTO_SMOKE_"
+    orchestration: "AUTO_ORCH_"
   test_accounts:
-    - role: read_only_tester         # TODO(user): ideally a least-privilege / read-only prod test account
-      username_env: QA_PROD_USER
+    - role: admin
+      username_env: QA_PROD_ADMIN_USER
+    - role: facilitator
+      username_env: QA_PROD_FACILITATOR_USER
+
+prod_writes:
+  client_env: QA_PROD_TEST_CLIENT
+  cohort_env: QA_PROD_TEST_COHORT
+  request_marker: "TODO_CONFIRM_LOCATOR: URL path fragment that identifies the designated prod test client"
 
 timeouts_ms:
   navigation: 30000
@@ -53,15 +76,15 @@ timeouts_ms:
 evidence:
   screenshot_on_then: true
   screenshot_on_failure: true
-  full_page: true
+  full_page: false
   capture_console: true
   capture_network_failures: true
-  video: "off"                       # avoid recording real customer data on prod
+  video: retain-on-failure
   trace: retain-on-failure
 
 ignore_console_patterns: []
 ignore_network_patterns: []
 
 notifications:
-  slack_channel: "#qa-sanity"        # TODO(user)
-  email_to: []                       # TODO(user)
+  slack_channel: ""
+  email_to: []

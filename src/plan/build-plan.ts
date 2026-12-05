@@ -234,7 +234,7 @@ export function buildPlan(options: BuildPlanOptions): RunPlan {
       const g2 = guardG2Suite(env, { id: suite.id, mode: effective.mode, envAllow: suite.env_allow, tags: effective.tags });
       guards.push(g2);
       if (g2.status === 'BLOCK') {
-        suites.push(suitePlan(suite, effective.mode, effective.tags, 'blocked', g2.message, 'GUARD-G2', numberScenarios(suite.id, feature)));
+        suites.push(suitePlan(suite, effective.mode, effective.tags, 'skipped', g2.message, 'GUARD-G2', numberScenarios(suite.id, feature)));
         continue;
       }
     }
@@ -346,7 +346,8 @@ function stepGuards(env: EnvConfig, suiteId: string, mode: SuiteMode, feature: P
   const found: GuardResult[] = [];
   const warnings: string[] = [];
   let blocked: GuardResult | null = null;
-  const prodLike = env.env_id === 'prod' || env.read_only || !env.allow_destructive_actions;
+  const flagOverride = env.safety.writes_disabled_by_flag;
+  const prodLike = env.env_id === 'prod' ? !env.safety.prod_writes_allowed : env.read_only && !flagOverride;
   const checkPrefix = env.env_id === 'preprod' && mode === 'writes-data';
   for (const step of feature.steps) {
     if (prodLike) {

@@ -56,7 +56,7 @@ export async function notifyRun(request: NotifyRequest, options: NotifyOptions =
     if (!webhook) {
       result.slack = 'skipped-no-webhook';
     } else {
-      const icon = request.result === 'PASS' ? ':white_check_mark: PASS' : request.result === 'FAIL' ? ':x: FAIL' : ':no_entry: BLOCKED';
+      const icon = request.result === 'PASS' ? ':white_check_mark: PASS' : request.result === 'UNSTABLE' ? ':warning: UNSTABLE' : request.result === 'FAIL' ? ':x: FAIL' : ':no_entry: BLOCKED';
       const text = `${icon} ${request.env} ${request.runId}\n${request.summaryText}`;
       try {
         const doFetch = options.fetchImpl ?? fetch;

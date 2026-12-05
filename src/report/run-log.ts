@@ -15,6 +15,7 @@ export interface RunLogRow {
   total: number;
   pass: number;
   fail: number;
+  flaky: number;
   blocked: number;
   skipped: number;
   s1: number;
@@ -34,8 +35,9 @@ export function buildRunLogRow(input: {
   const rollups = suiteRollups(input.plan, input.scenarios);
   const counts = {
     total: input.scenarios.length,
-    pass: input.scenarios.filter((scenario) => scenario.status === 'PASS' || scenario.status === 'PASS (flaky)').length,
+    pass: input.scenarios.filter((scenario) => scenario.status === 'PASS' || scenario.status === 'FLAKY').length,
     fail: input.scenarios.filter((scenario) => scenario.status === 'FAIL').length,
+    flaky: input.scenarios.filter((scenario) => scenario.status === 'FLAKY').length,
     blocked: input.scenarios.filter((scenario) => scenario.status === 'BLOCKED').length,
     skipped: input.scenarios.filter((scenario) => scenario.status === 'SKIPPED').length,
   };
@@ -71,6 +73,7 @@ export function formatRunLogLine(row: RunLogRow): string {
     String(row.total),
     String(row.pass),
     String(row.fail),
+    String(row.flaky),
     String(row.blocked),
     String(row.skipped),
     String(row.s1),

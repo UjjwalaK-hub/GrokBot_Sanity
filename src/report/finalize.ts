@@ -21,7 +21,7 @@ export interface ResultsFile {
   selection: string;
   runner: 'playwright';
   result: RunStatus;
-  counts: { suites: number; scenarios: number; pass: number; fail: number; blocked: number; skipped: number };
+  counts: { suites: number; scenarios: number; pass: number; fail: number; flaky: number; blocked: number; skipped: number };
   severity: { S1: number; S2: number; S3: number; S4: number };
   guards: string;
   guard_results: RunPlan['guards'];
@@ -52,7 +52,7 @@ export async function finalizeRun(options: {
   const counts = countScenarios(options.scenarios);
   const severity = severityCounts(options.plan.guards, options.scenarios);
   const evidence = `04_RESULTS/evidence/${options.plan.run_id}/`;
-  const result = options.plan.dry_run ? options.plan.result : runResult(options.plan, suites);
+  const result = options.plan.dry_run ? options.plan.result : runResult(options.plan, suites, options.scenarios);
   const summary = formatRunSummary({
     plan: { ...options.plan, result },
     scenarios: options.scenarios,
@@ -75,6 +75,7 @@ export async function finalizeRun(options: {
       scenarios: options.plan.dry_run ? options.plan.scenario_total : counts.total,
       pass: counts.pass,
       fail: counts.fail,
+      flaky: counts.flaky,
       blocked: counts.blocked,
       skipped: counts.skipped,
     },

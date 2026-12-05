@@ -2,6 +2,7 @@ import { createBdd } from 'playwright-bdd';
 import { repoRoot } from '../config/paths';
 import { test } from '../fixtures';
 import { aborted } from '../runtime/qa-context';
+import { writesDisabledMessage } from '../runtime/safety';
 
 const { Before, BeforeStep, AfterStep } = createBdd(test);
 
@@ -18,8 +19,14 @@ Before(async ({ qa, $tags, $test }) => {
     return;
   }
   if (aborted(repoRoot())) {
-    qa.noteSkip('aborted after S1');
-    $test.skip(true, 'aborted after S1');
+    qa.noteSkip('stopped after a smoke failure');
+    $test.skip(true, 'stopped after a smoke failure');
+    return;
+  }
+  if (tags.includes('@writes-data') && qa.env.safety.writes_disabled) {
+    const reason = writesDisabledMessage(qa.env);
+    qa.noteSkip(reason);
+    $test.skip(true, reason);
   }
 });
 

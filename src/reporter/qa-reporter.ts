@@ -13,8 +13,8 @@ class QaReporter implements Reporter {
   onTestEnd(test: TestCase, result: TestResult): void {
     const scenario = readAttachment(result) ?? synthesize(test, result);
     if (result.status === 'passed' && result.retry > 0) {
-      scenario.status = 'PASS (flaky)';
-      scenario.notes = [scenario.notes, 'Retried once and passed.'].filter(Boolean).join(' ');
+      scenario.status = 'FLAKY';
+      scenario.notes = [scenario.notes, 'FLAKY: passed on retry.'].filter(Boolean).join(' ');
     }
     this.scenarios.set(test.id, scenario);
   }
@@ -52,7 +52,7 @@ function synthesize(test: TestCase, result: TestResult): ScenarioResult {
   const blocked = message.startsWith('BLOCKED ');
   return {
     run_id: process.env.QA_RUN_ID ?? '',
-    suite_id: /((?:SAN|PRD)-\d+)/.exec(test.location.file)?.[1] ?? 'UNKNOWN',
+    suite_id: /((?:SMK|SAN|PRD)-\d+)/.exec(test.location.file)?.[1] ?? 'UNKNOWN',
     scenario_no: 0,
     scenario: test.title,
     example_row: null,

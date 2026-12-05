@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { EnvConfig } from '../config/types';
 import { hostnameOf } from '../guards/urls';
+import { isUnconfirmed } from '../pages/locators';
 
 /**
  * Signed-in check from QA-LOGIN step 6.
@@ -12,6 +13,7 @@ export async function isSignedIn(page: Page, env: EnvConfig): Promise<boolean> {
   const host = hostnameOf(url);
   const baseHost = hostnameOf(env.base_url);
   if (!host || !baseHost || host !== baseHost) return false;
+  if (isUnconfirmed(env.auth.post_login_marker) || isUnconfirmed(env.auth.post_login_url_pattern)) return false;
   if (env.auth.post_login_url_pattern) {
     let pattern: RegExp;
     try {

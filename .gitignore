@@ -5,6 +5,8 @@
 04_RESULTS/latest-summary.txt
 test-results/
 playwright-report/
+allure-results/
+allure-report/
 node_modules/
 .features-gen/
 .qa/

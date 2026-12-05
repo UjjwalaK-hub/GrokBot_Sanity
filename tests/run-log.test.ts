@@ -14,6 +14,7 @@ const sample: RunLogRow = {
   total: 17,
   pass: 17,
   fail: 0,
+  flaky: 0,
   blocked: 0,
   skipped: 0,
   s1: 0,

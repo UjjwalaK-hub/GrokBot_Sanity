@@ -9,7 +9,7 @@ export interface FeatureRef {
 
 /** Features for codegen. A live plan limits the list; otherwise every enabled suite is generated. */
 export function featuresForPlaywright(root: string): FeatureRef[] {
-  if (existsSync(planPath(root))) {
+  if (process.env.QA_USE_PLAN === '1' && existsSync(planPath(root))) {
     try {
       const stored = JSON.parse(readFileSync(planPath(root), 'utf8')) as {
         will_execute?: boolean;

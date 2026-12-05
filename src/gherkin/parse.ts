@@ -190,7 +190,7 @@ function fillTitle(template: string, values: Record<string, string>): string {
 
 export function suiteIdFromTags(tags: string[]): string | null {
   const ids = tags
-    .map((tag) => /^@(SAN|PRD)-\d+$/i.exec(tag)?.[0]?.slice(1) ?? null)
+    .map((tag) => /^@(SMK|SAN|PRD)-\d+$/i.exec(tag)?.[0]?.slice(1) ?? null)
     .filter((tag): tag is string => tag !== null);
   return ids.length === 1 ? ids[0]! : ids.length === 0 ? null : ids.join(',');
 }

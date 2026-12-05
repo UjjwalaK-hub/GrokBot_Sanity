@@ -52,7 +52,7 @@ export function parseSelection(raw: string, registry: Registry): SelectionQuery 
   const unknownTokens: string[] = [];
   for (const token of tokens) {
     if (token.startsWith('@')) tagsAny.push(token);
-    else if (/^(SAN|PRD)-\d+$/i.test(token)) ids.push(normalizeId(token));
+    else if (/^(SMK|SAN|PRD)-\d+$/i.test(token)) ids.push(normalizeId(token));
     else unknownTokens.push(token);
   }
   if (unknownTokens.length > 0) {
@@ -69,7 +69,7 @@ export function parseSelection(raw: string, registry: Registry): SelectionQuery 
 }
 
 export function normalizeId(id: string): string {
-  const match = /^(SAN|PRD)-(\d+)$/i.exec(id.trim());
+  const match = /^(SMK|SAN|PRD)-(\d+)$/i.exec(id.trim());
   if (!match) return id.trim();
   return `${(match[1] ?? '').toUpperCase()}-${match[2] ?? ''}`;
 }

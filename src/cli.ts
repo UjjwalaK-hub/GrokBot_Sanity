@@ -93,7 +93,7 @@ async function run(argv: string[]): Promise<number> {
   }
   const bddgen = join(root, 'node_modules', '.bin', 'bddgen');
   const playwright = join(root, 'node_modules', '.bin', 'playwright');
-  const env = { ...process.env, ENV: envId, QA_SELECTION: selection, QA_RUN_ID: plan.run_id, QA_REQUESTER: requester };
+  const env = { ...process.env, ENV: envId, QA_SELECTION: selection, QA_RUN_ID: plan.run_id, QA_REQUESTER: requester, QA_USE_PLAN: '1' };
   const generated = await runCommand(bddgen, [], root, env);
   if (generated !== 0) return generated;
   const tested = await runCommand(playwright, ['test'], root, env);

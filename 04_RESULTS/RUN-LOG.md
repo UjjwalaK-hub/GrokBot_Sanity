@@ -15,8 +15,8 @@ All times are **IST (Asia/Calcutta, UTC+5:30)**. Don't edit past rows; add a cor
 - `requester`: who asked
 - `evidence`: path or CI artifact link
 
-| run_id | started_ist | env | runner | suites | total | pass | fail | blocked | skipped | S1 | S2 | result | requester | evidence |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| RUN-20261205-1430-PREPROD *(EXAMPLE, delete me)* | 2026-12-05 14:30 IST | preprod | ai | PRD-001, SAN-001, SAN-002 | 26 | 22 | 2 | 2 | 0 | 0 | 1 | FAIL | Ujjwala Kadam | 04_RESULTS/evidence/RUN-20261205-1430-PREPROD/ |
+| run_id | started_ist | env | runner | suites | total | pass | fail | flaky | blocked | skipped | S1 | S2 | result | requester | evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| RUN-20261205-1430-PREPROD *(EXAMPLE, delete me)* | 2026-12-05 14:30 IST | preprod | ai | SMK-001, SAN-001 | 26 | 22 | 2 | 0 | 2 | 0 | 0 | 1 | FAIL | Ujjwala Kadam | 04_RESULTS/evidence/RUN-20261205-1430-PREPROD/ |
 
 <!-- Append new rows above this line, keeping the table contiguous (no blank line between rows). -->

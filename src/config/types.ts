@@ -1,10 +1,14 @@
 export type EnvId = 'preprod' | 'prod';
 export type SuiteMode = 'read-only' | 'writes-data';
 export type Priority = 'P1' | 'P2' | 'P3' | 'P4';
-export type RunStatus = 'PASS' | 'FAIL' | 'BLOCKED';
-export type ScenarioStatus = 'PASS' | 'FAIL' | 'BLOCKED' | 'SKIPPED' | 'PASS (flaky)';
+export type RunStatus = 'PASS' | 'FAIL' | 'BLOCKED' | 'UNSTABLE';
+export type ScenarioStatus = 'PASS' | 'FAIL' | 'FLAKY' | 'BLOCKED' | 'SKIPPED';
 export type Severity = 'S1' | 'S2' | 'S3' | 'S4';
 export type CaptureMode = 'off' | 'on' | 'retain-on-failure' | 'on-first-retry';
+export type RoleId = 'admin' | 'facilitator';
+export type DataTag = 'smoke' | 'sanity' | 'orchestration';
+export type AuthMethod = 'microsoft_sso' | 'email_password';
+export type SafetyReason = 'DRY_RUN' | 'READ_ONLY' | 'PROD' | null;
 
 export interface LoginPageConfig {
   heading_text: string;
@@ -12,8 +16,36 @@ export interface LoginPageConfig {
   sign_in_button_text: string;
 }
 
+export interface RoleCredential {
+  id: RoleId;
+  username_env: string;
+  password_env: string;
+  totp_secret_env: string;
+  storage_state_path: string;
+}
+
+export interface SafetyFlags {
+  writes_disabled: boolean;
+  writes_disabled_by_flag: boolean;
+  dry_run: boolean;
+  read_only_flag: boolean;
+  prod_writes_allowed: boolean;
+  reason: SafetyReason;
+}
+
+export interface ProdWriteTarget {
+  client_env: string;
+  cohort_env: string;
+  /** Values from the environment. Empty until the owner sets them. */
+  client: string;
+  cohort: string;
+  /** Unconfirmed until the owner replaces the placeholder. Prod writes stay blocked. */
+  request_marker: string;
+}
+
 export interface EnvAuth {
-  method: 'microsoft_sso' | 'email_password';
+  method: AuthMethod;
+  methods: AuthMethod[];
   sso_button_text: string;
   sso_host: string;
   tenant_hint: string;
@@ -22,9 +54,11 @@ export interface EnvAuth {
   totp_secret_env: string;
   storage_state_path: string;
   session_max_age_hours: number;
+  login_path: string;
   login_page: LoginPageConfig;
   post_login_url_pattern: string;
   post_login_marker: string;
+  roles: RoleCredential[];
 }
 
 export interface EnvConfig {
@@ -37,10 +71,13 @@ export interface EnvConfig {
   read_only: boolean;
   allow_destructive_actions: boolean;
   auth: EnvAuth;
+  safety: SafetyFlags;
+  prod_writes: ProdWriteTarget;
   test_data: {
     prefix: string;
     name_pattern: string;
     cleanup_after_run: boolean;
+    prefixes_by_tag: Record<DataTag, string>;
     test_accounts: { role: string; username_env: string }[];
   };
   timeouts_ms: {

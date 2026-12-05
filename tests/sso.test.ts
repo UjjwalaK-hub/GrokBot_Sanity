@@ -12,7 +12,8 @@ test('Microsoft MFA and auth errors stop instead of guessing', () => {
   assert.equal(classifySsoScreen('Your account or password is incorrect', 'https://login.microsoftonline.com/x', false).kind, 'auth-error');
   assert.equal(classifySsoScreen('Stay signed in?', 'https://login.microsoftonline.com/x', false).kind, 'kmsi');
   assert.match(mfaRequiredMessage('preprod'), /npm run auth:preprod/);
-  assert.match(mfaRequiredMessage('preprod'), /\.auth\/preprod\.storageState\.json/);
+  assert.match(mfaRequiredMessage('preprod'), /\.auth\/preprod-admin\.storageState\.json/);
+  assert.match(mfaRequiredMessage('preprod'), /BLOCKED/);
 });
 
 test('TOTP helper returns a 6 digit code and does not throw', () => {

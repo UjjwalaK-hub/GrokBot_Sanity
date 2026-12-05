@@ -9,6 +9,9 @@
   },
   "scripts": {
     "qa": "tsx src/cli.ts run",
+    "test:smoke": "tsx src/cli.ts run --env preprod --selection smoke",
+    "test:sanity": "tsx src/cli.ts run --env preprod --selection sanity",
+    "test:studio": "tsx src/cli.ts run --env preprod --selection studio",
     "dry-run": "tsx src/cli.ts dry-run --env preprod --selection full_preprod",
     "auth:preprod": "tsx src/cli.ts auth --env preprod --headed",
     "auth:prod": "tsx src/cli.ts auth --env prod --headed",
@@ -37,6 +40,7 @@
     "eslint": "^9.16.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
+    "allure-playwright": "^3.4.5",
     "typescript-eslint": "^8.18.0"
   }
 }

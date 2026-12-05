@@ -10,7 +10,9 @@ import { maskPasswordFields } from '../runtime/mask';
 import { classifySsoScreen, mfaRequiredMessage } from './classify-sso';
 import { isSignedIn } from './signed-in';
 import { totpCode } from './totp';
-import { LoginPage } from '../pages/login.page';
+import type { RoleId } from '../config/types';
+import { confirmedLoginUrl } from '../pages/login.page';
+import { LOCATORS, LOGIN_CONTROL_TOKENS, locatorFor, loginControlsConfirmed, requireAll } from '../pages/locators';
 import { MicrosoftLoginPage } from '../pages/microsoft-login.page';
 
 export function sessionIsFresh(file: string, maxAgeHours: number, now = Date.now()): boolean {
@@ -56,18 +58,23 @@ export interface LoginOutcome {
  * QA-LOGIN routine. Throws QaBlockedError for MFA, auth failure, env down, or a guard breach.
  * Passwords and TOTP codes are never put on the error message.
  */
-export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnly?: boolean } = {}): Promise<LoginOutcome> {
-  const storage = env.auth.storage_state_path;
+export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnly?: boolean; role?: RoleId } = {}): Promise<LoginOutcome> {
+  requireAll(LOGIN_CONTROL_TOKENS);
+  const role = env.auth.roles.find((item) => item.id === (options.role ?? 'admin')) ?? env.auth.roles[0];
+  if (!role) {
+    throw blocked('CONFIG', 'S1', 'ENV auth.roles is empty', true);
+  }
+  const storage = role.storage_state_path;
   if (!options.ssoOnly && sessionIsFresh(storage, env.auth.session_max_age_hours)) {
     await applyStorageState(page.context(), page, storage);
-    await page.goto(env.base_url, { waitUntil: 'domcontentloaded', timeout: env.timeouts_ms.navigation });
+    await page.goto(confirmedLoginUrl(env) ?? env.base_url, { waitUntil: 'domcontentloaded', timeout: env.timeouts_ms.navigation });
     if (await isSignedIn(page, env)) return { reused: true };
     deleteStorageState(storage);
     await page.context().clearCookies();
   }
 
-  const username = requiredSecret(env.auth.username_env);
-  const password = requiredSecret(env.auth.password_env);
+  const username = requiredSecret(role.username_env);
+  const password = requiredSecret(role.password_env);
   const authFailures: string[] = [];
   const appHost = hostnameOf(env.base_url);
   page.on('response', (response) => {
@@ -76,10 +83,9 @@ export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnl
       authFailures.push(`${response.request().method()} ${status}`);
     }
   });
-  const loginPage = new LoginPage(page, env);
   let response;
   try {
-    response = await page.goto(env.base_url, { waitUntil: 'domcontentloaded', timeout: env.timeouts_ms.navigation });
+    response = await page.goto(confirmedLoginUrl(env) ?? env.base_url, { waitUntil: 'domcontentloaded', timeout: env.timeouts_ms.navigation });
   } catch (error) {
     throw blocked('ENV-DOWN', 'S1', `Login page did not load: ${errorName(error)}`, true);
   }
@@ -92,19 +98,21 @@ export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnl
   }
 
   if (env.auth.method === 'email_password' && !options.ssoOnly) {
-    await loginPage.signInWithEmail(username, password);
+    await locatorFor(page, LOCATORS.loginEmail).fill(username);
+    await locatorFor(page, LOCATORS.loginPassword).fill(password);
+    await locatorFor(page, LOCATORS.loginSubmit).click();
     await settleOnApp(page, env);
     assertAuthOk(authFailures);
     await saveStorageState(page.context(), storage);
     return { reused: false };
   }
-  if (env.auth.method !== 'microsoft_sso') {
-    throw blocked('CONFIG', 'S1', `ENV auth.method is ${env.auth.method}; this step requires Microsoft SSO`, true);
+  if (!env.auth.methods.includes('microsoft_sso') && env.auth.method !== 'microsoft_sso') {
+    throw blocked('CONFIG', 'S1', `ENV auth.method is ${env.auth.method}; this step requires Microsoft SSO or email/password`, true);
   }
 
-  await loginPage.microsoftButton().click({ timeout: env.timeouts_ms.action });
+  await locatorFor(page, LOCATORS.loginMicrosoft).click({ timeout: env.timeouts_ms.action });
   await page.waitForURL(/login\.microsoftonline\.com|login\.live\.com/, { timeout: env.timeouts_ms.sso_redirect }).catch(() => undefined);
-  await completeMicrosoftScreens(page, env, username, password);
+  await completeMicrosoftScreens(page, env, username, password, role.totp_secret_env);
   await settleOnApp(page, env);
   assertAuthOk(authFailures);
   await saveStorageState(page.context(), storage);
@@ -139,28 +147,44 @@ export async function runAuthCli(options: { root: string; envId: string; headed:
     console.error(`BLOCKED ${blockedGuard.id}: ${blockedGuard.message}`);
     return 1;
   }
+  const prepared = await prepareRoleSessions(env, { headed: options.headed });
+  for (const message of prepared.messages) console.log(message);
+  return prepared.blocked ? 1 : 0;
+}
+
+export async function prepareRoleSessions(env: EnvConfig, options: { headed?: boolean } = {}): Promise<{ blocked: boolean; messages: string[] }> {
+  if (!loginControlsConfirmed()) {
+    const missing = LOGIN_CONTROL_TOKENS.flatMap((spec) => (spec.state === 'unconfirmed' ? [spec.token] : []));
+    return { blocked: true, messages: [`BLOCKED UNCONFIRMED-LOCATOR: ${missing.join(' | ')}`] };
+  }
+  const messages: string[] = [];
+  let blocked = false;
   const browser = await chromium.launch({ headless: !options.headed });
-  const context = await browser.newContext();
-  const page = await context.newPage();
   try {
-    const outcome = await performLogin(page, env);
-    console.log(outcome.reused ? `Reused ${env.auth.storage_state_path}` : `Saved ${env.auth.storage_state_path}`);
-    return 0;
-  } catch (error) {
-    await maskPasswordFields(page);
-    const message = error instanceof Error ? error.message : 'Login failed';
-    console.error(message);
-    return 1;
+    for (const role of env.auth.roles) {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      try {
+        const outcome = await performLogin(page, env, { role: role.id });
+        messages.push(`${outcome.reused ? 'Reused' : 'Saved'} ${role.storage_state_path}`);
+      } catch (error) {
+        blocked = true;
+        await maskPasswordFields(page);
+        messages.push(error instanceof Error ? error.message : 'Login failed');
+      } finally {
+        await context.close();
+      }
+    }
   } finally {
     await browser.close();
   }
+  return { blocked, messages };
 }
 
-async function completeMicrosoftScreens(page: Page, env: EnvConfig, username: string, password: string): Promise<void> {
+async function completeMicrosoftScreens(page: Page, env: EnvConfig, username: string, password: string, totpName: string): Promise<void> {
   const microsoft = new MicrosoftLoginPage(page);
   const deadline = Date.now() + env.timeouts_ms.sso_redirect;
   const seen = new Map<string, number>();
-  const totpName = env.auth.totp_secret_env;
   const totpConfigured = Boolean(totpName && process.env[totpName]);
   while (Date.now() < deadline) {
     const url = page.url();
@@ -182,7 +206,17 @@ async function completeMicrosoftScreens(page: Page, env: EnvConfig, username: st
       throw blocked('MFA-REQUIRED', 'S1', `${mfaRequiredMessage(env.env_id)} Prompt: ${screen.hint}.`, true);
     }
     if (screen.kind === 'unknown') {
-      await page.waitForTimeout(500);
+      const previous = text;
+      await page
+        .waitForFunction(
+          (seen) => {
+            const root = (globalThis as { document?: { body?: { innerText?: string } } }).document;
+            return (root?.body?.innerText ?? '') !== seen;
+          },
+          previous,
+          { timeout: Math.max(1, deadline - Date.now()) },
+        )
+        .catch(() => undefined);
       continue;
     }
     const signature = `${screen.kind}:${url.split('?')[0] ?? url}`;
@@ -203,7 +237,6 @@ async function completeMicrosoftScreens(page: Page, env: EnvConfig, username: st
       const secret = process.env[totpName] ?? '';
       await microsoft.submitTotp(totpCode(secret));
     } else {
-      await page.waitForTimeout(500);
       continue;
     }
     await page.waitForLoadState('domcontentloaded').catch(() => undefined);
@@ -222,11 +255,6 @@ async function settleOnApp(page: Page, env: EnvConfig): Promise<void> {
   if (!host || host !== baseHost) {
     throw blocked('GUARD-G4', 'S1', `After login the host is ${host ?? 'unknown'}, expected ${baseHost ?? env.base_url}`, true);
   }
-  const heading = page.getByRole('heading', { name: env.auth.login_page.heading_text, exact: true });
-  await Promise.race([
-    heading.waitFor({ state: 'visible', timeout: env.timeouts_ms.assertion }).catch(() => undefined),
-    page.getByRole('main').waitFor({ state: 'visible', timeout: env.timeouts_ms.assertion }).catch(() => undefined),
-  ]);
   if (!(await isSignedIn(page, env))) {
     throw blocked('AUTH-FAILED', 'S1', 'Sign-in did not reach a signed-in application page', true);
   }

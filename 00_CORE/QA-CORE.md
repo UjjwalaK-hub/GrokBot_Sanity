@@ -11,10 +11,10 @@ If this file conflicts with a feature file, **QA-GUARDS wins first, then this fi
 1. **Safety first.** Run the QA-GUARDS checks before the suite, before every step, and whenever the URL changes. A failed guard means the step is BLOCKED, never "try anyway".
 2. **Run only what is registered.** Run a feature only if `SUITE-REGISTRY.yaml` lists it, it is `enabled: true`, and the selected env is in its `env_allow` list.
 3. **Do exactly what the step says.** Don't add steps, skip steps, or "improve" the scenario. If a step can't be mapped to one clear UI action or check, it is ambiguous (see §4).
-4. **No invented data.** Use the values in the step, the Examples table, or the ENV `test_data` section. New records on preprod must use `test_data.prefix` (e.g. `QA_AUTO_`).
+4. **No invented data.** Use the values in the step, the Examples table, or the ENV `test_data` section. New records use `AUTO_SMOKE_<timestamp>` (`test_data.prefix`). A future `@orchestration` tag uses `AUTO_ORCH_<timestamp>`. Do not invent UI labels; unconfirmed controls are `TODO_CONFIRM_LOCATOR` placeholders.
 5. **No secrets in output.** Never print, screenshot, or log passwords, tokens, cookies, or MFA codes. Mask them as `****`.
 6. **Evidence or it didn't happen.** A PASS needs the evidence listed in §5.
-7. **Be deterministic.** Use the same inputs and the same order every time. Don't retry a failed assertion more than once. If a retry passes, report it as `PASS (flaky)` with a note.
+7. **Be deterministic.** Use the same inputs and the same order every time. Don't retry a failed assertion more than once. If a retry passes, report it as `FLAKY` in every output.
 8. **Clean up.** On preprod, delete only records created in this run, and only ones whose names start with the prefix and include this run's `run_id`.
 
 ## 2. Gherkin interpretation (AI agent)
@@ -54,6 +54,7 @@ If a tag on the feature line disagrees with the registry (e.g. `@writes-data` in
 | Status | When |
 |---|---|
 | **PASS** | Every step was done and every `Then` matched, with evidence. |
+| **FLAKY** | The scenario failed once and passed on the single retry. It counts as a pass for the verdict, and it is labelled FLAKY everywhere. |
 | **FAIL** | The steps ran but a `Then` didn't match, or the app errored (5xx, crash, an error banner where none was expected). |
 | **BLOCKED** | It couldn't be run safely or meaningfully: a guard failed, a `Given` couldn't be met, a step was ambiguous, an assumption (`# TODO`) didn't match the UI, MFA needed a human, or the environment was down before testing started. |
 | **SKIPPED** | Deliberately not run: disabled in the registry, `@wip`, filtered out by tags, env not allowed (reported, not an error), or aborted after an earlier S1. |

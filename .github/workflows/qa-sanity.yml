@@ -1,12 +1,13 @@
-# On-demand BTS Studio Admin sanity run. Nothing here is scheduled.
-# Prod stays blocked until 01_ENV/ENV-PROD.yaml replaces <PROD_BASE_URL> and <PROD_HOST>.
+# BTS Studio smoke and sanity. Manual environment choice, plus a weekday schedule.
+# Prod stays blocked until ENV-PROD.yaml has a real base URL.
+# Secrets come from the GitHub Environment named preprod or prod.
 name: QA sanity
 
 on:
   workflow_dispatch:
     inputs:
       env:
-        description: Environment. prod is blocked until ENV-PROD.yaml has a real base URL.
+        description: Environment. prod stays blocked until its base URL is set.
         required: true
         type: choice
         options:
@@ -14,23 +15,26 @@ on:
           - prod
         default: preprod
       selection:
-        description: smoke, prod_health, full_preprod, all, a suite id, or a @tag
+        description: smoke, sanity, studio, prod_health, full_preprod, a suite id, or a @tag
         required: true
         type: string
-        default: smoke
+        default: studio
+  schedule:
+    - cron: "0 6 * * 1-5"
 
 permissions:
   contents: read
 
 concurrency:
-  group: qa-sanity-${{ github.ref }}-${{ inputs.env }}-${{ inputs.selection }}
+  group: qa-sanity-${{ github.ref }}-${{ github.event_name == 'schedule' && 'preprod' || inputs.env }}
   cancel-in-progress: false
 
 jobs:
   sanity:
-    name: Sanity (${{ inputs.env }} / ${{ inputs.selection }})
+    name: Studio QA
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    environment: ${{ github.event_name == 'schedule' && 'preprod' || inputs.env }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,27 +51,69 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run sanity suite
+      - name: Run smoke and sanity
         env:
-          ENV: ${{ inputs.env }}
+          ENV: ${{ github.event_name == 'schedule' && 'preprod' || inputs.env }}
           QA_REQUESTER: ${{ github.actor }}
-          QA_PREPROD_USER: ${{ secrets.QA_PREPROD_USER }}
-          QA_PREPROD_PASSWORD: ${{ secrets.QA_PREPROD_PASSWORD }}
-          QA_PROD_USER: ${{ secrets.QA_PROD_USER }}
-          QA_PROD_PASSWORD: ${{ secrets.QA_PROD_PASSWORD }}
-          QA_NOTIFY: ${{ secrets.QA_NOTIFY }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: npm run qa -- --selection "${{ inputs.selection }}"
+          QA_PREPROD_ADMIN_USER: ${{ secrets.QA_PREPROD_ADMIN_USER }}
+          QA_PREPROD_ADMIN_PASSWORD: ${{ secrets.QA_PREPROD_ADMIN_PASSWORD }}
+          QA_PREPROD_ADMIN_TOTP: ${{ secrets.QA_PREPROD_ADMIN_TOTP }}
+          QA_PREPROD_FACILITATOR_USER: ${{ secrets.QA_PREPROD_FACILITATOR_USER }}
+          QA_PREPROD_FACILITATOR_PASSWORD: ${{ secrets.QA_PREPROD_FACILITATOR_PASSWORD }}
+          QA_PREPROD_FACILITATOR_TOTP: ${{ secrets.QA_PREPROD_FACILITATOR_TOTP }}
+          QA_PROD_ADMIN_USER: ${{ secrets.QA_PROD_ADMIN_USER }}
+          QA_PROD_ADMIN_PASSWORD: ${{ secrets.QA_PROD_ADMIN_PASSWORD }}
+          QA_PROD_ADMIN_TOTP: ${{ secrets.QA_PROD_ADMIN_TOTP }}
+          QA_PROD_FACILITATOR_USER: ${{ secrets.QA_PROD_FACILITATOR_USER }}
+          QA_PROD_FACILITATOR_PASSWORD: ${{ secrets.QA_PROD_FACILITATOR_PASSWORD }}
+          QA_PROD_FACILITATOR_TOTP: ${{ secrets.QA_PROD_FACILITATOR_TOTP }}
+          QA_USER_SEARCH: ${{ secrets.QA_USER_SEARCH }}
+          QA_MEDIA_SEARCH: ${{ secrets.QA_MEDIA_SEARCH }}
+          QA_PREPROD_TEST_MEMBER_EMAIL: ${{ secrets.QA_PREPROD_TEST_MEMBER_EMAIL }}
+          QA_ALLOW_PROD_WRITES: ${{ secrets.QA_ALLOW_PROD_WRITES }}
+          QA_PROD_TEST_CLIENT: ${{ secrets.QA_PROD_TEST_CLIENT }}
+          QA_PROD_TEST_COHORT: ${{ secrets.QA_PROD_TEST_COHORT }}
+          DRY_RUN: ${{ secrets.DRY_RUN }}
+          READ_ONLY: ${{ secrets.READ_ONLY }}
+        run: npm run qa -- --selection "${{ github.event_name == 'schedule' && 'studio' || inputs.selection }}"
 
-      - name: Upload report and evidence
+      - name: Upload HTML and Allure results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-sanity-${{ inputs.env }}-${{ github.run_id }}
+          name: qa-sanity-${{ github.event_name == 'schedule' && 'preprod' || inputs.env }}-${{ github.run_id }}
           if-no-files-found: warn
           path: |
             playwright-report/
+            allure-results/
             04_RESULTS/evidence/
             04_RESULTS/latest-summary.json
             04_RESULTS/latest-summary.txt
             04_RESULTS/RUN-LOG.md
+
+      - name: Slack summary
+        if: always()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -z "${SLACK_WEBHOOK_URL}" ]; then
+            echo "SLACK_WEBHOOK_URL is not set; not posting."
+            exit 0
+          fi
+          if [ ! -f 04_RESULTS/latest-summary.txt ]; then
+            echo "No summary file to post."
+            exit 0
+          fi
+          node --input-type=module -e "
+            const text = await import('node:fs').then((fs) => fs.readFileSync('04_RESULTS/latest-summary.txt', 'utf8'));
+            const body = JSON.stringify({ text: text.slice(0, 3500) });
+            const response = await fetch(process.env.SLACK_WEBHOOK_URL, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body,
+            });
+            if (!response.ok) {
+              console.error('Slack webhook returned ' + response.status);
+              process.exitCode = 1;
+            }
+          "

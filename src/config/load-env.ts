@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
-import type { CaptureMode, EnvConfig, EnvId } from './types';
+import { applySafetyOverrides } from '../runtime/safety';
+import type { AuthMethod, CaptureMode, DataTag, EnvConfig, EnvId, RoleCredential, RoleId } from './types';
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -33,7 +34,7 @@ export function loadEnv(root: string, envId: string): EnvConfig {
     const message = error instanceof Error ? error.message : 'YAML parse error';
     throw new ConfigError(`ENV file ${relative} did not parse: ${message}`);
   }
-  return normalizeEnv(parsed, envId, relative);
+  return applySafetyOverrides(normalizeEnv(parsed, envId, relative));
 }
 
 function normalizeEnv(value: unknown, requested: EnvId, file: string): EnvConfig {
@@ -48,10 +49,18 @@ function normalizeEnv(value: unknown, requested: EnvId, file: string): EnvConfig
   const timeouts = recordField(value, 'timeouts_ms');
   const evidence = recordField(value, 'evidence');
   const notifications = recordField(value, 'notifications');
-  const method = stringField(auth, 'method');
-  if (method !== 'microsoft_sso' && method !== 'email_password') {
-    throw new ConfigError(`${file} auth.method must be microsoft_sso or email_password`);
-  }
+  const method = authMethod(stringField(auth, 'method'), `${file} auth.method`);
+  const methods = auth.methods == null ? [method] : methodList(auth.methods, `${file} auth.methods`);
+  const roles = roleList(auth, file);
+  const prodWrites = recordField(value, 'prod_writes');
+  const neutralSafety = {
+    writes_disabled: false,
+    writes_disabled_by_flag: false,
+    dry_run: false,
+    read_only_flag: false,
+    prod_writes_allowed: false,
+    reason: null,
+  };
   return {
     schema_version: numberField(value, 'schema_version'),
     env_id: envId,
@@ -61,8 +70,17 @@ function normalizeEnv(value: unknown, requested: EnvId, file: string): EnvConfig
     allowed_hosts: stringList(value, 'allowed_hosts'),
     read_only: booleanField(value, 'read_only'),
     allow_destructive_actions: booleanField(value, 'allow_destructive_actions'),
+    safety: neutralSafety,
+    prod_writes: {
+      client_env: stringField(prodWrites, 'client_env'),
+      cohort_env: stringField(prodWrites, 'cohort_env'),
+      client: '',
+      cohort: '',
+      request_marker: stringField(prodWrites, 'request_marker'),
+    },
     auth: {
       method,
+      methods,
       sso_button_text: stringField(auth, 'sso_button_text'),
       sso_host: stringField(auth, 'sso_host'),
       tenant_hint: optionalString(auth, 'tenant_hint'),
@@ -71,6 +89,7 @@ function normalizeEnv(value: unknown, requested: EnvId, file: string): EnvConfig
       totp_secret_env: optionalString(auth, 'totp_secret_env'),
       storage_state_path: stringField(auth, 'storage_state_path'),
       session_max_age_hours: numberField(auth, 'session_max_age_hours'),
+      login_path: stringField(auth, 'login_path'),
       login_page: {
         heading_text: stringField(login, 'heading_text'),
         email_placeholder: stringField(login, 'email_placeholder'),
@@ -78,11 +97,13 @@ function normalizeEnv(value: unknown, requested: EnvId, file: string): EnvConfig
       },
       post_login_url_pattern: optionalString(auth, 'post_login_url_pattern'),
       post_login_marker: optionalString(auth, 'post_login_marker'),
+      roles,
     },
     test_data: {
       prefix: stringField(testData, 'prefix'),
       name_pattern: optionalString(testData, 'name_pattern'),
       cleanup_after_run: booleanField(testData, 'cleanup_after_run'),
+      prefixes_by_tag: prefixMap(testData, file),
       test_accounts: accountList(testData),
     },
     timeouts_ms: {
@@ -114,6 +135,54 @@ function captureMode(value: unknown, label: string): CaptureMode {
   if (value === true || value === 'on') return 'on';
   if (value === 'retain-on-failure' || value === 'on-first-retry') return value;
   throw new ConfigError(`${label} is not a Playwright capture mode`);
+}
+
+function authMethod(value: string, label: string): AuthMethod {
+  if (value === 'microsoft_sso' || value === 'email_password') return value;
+  throw new ConfigError(`${label} must be microsoft_sso or email_password`);
+}
+
+function methodList(value: unknown, label: string): AuthMethod[] {
+  if (!Array.isArray(value) || value.length === 0) throw new ConfigError(`${label} must be a list`);
+  return value.map((item) => authMethod(String(item), label));
+}
+
+function roleList(auth: Record<string, unknown>, file: string): RoleCredential[] {
+  const value = auth.roles;
+  if (!Array.isArray(value) || value.length === 0) throw new ConfigError(`${file} auth.roles must list admin and facilitator`);
+  const roles = value.map((item, index) => {
+    if (!isRecord(item)) throw new ConfigError(`${file} auth.roles[${index}] is not a mapping`);
+    const id = stringField(item, 'id');
+    if (id !== 'admin' && id !== 'facilitator') {
+      throw new ConfigError(`${file} auth.roles[${index}].id must be admin or facilitator`);
+    }
+    const role: RoleCredential = {
+      id: id as RoleId,
+      username_env: stringField(item, 'username_env'),
+      password_env: stringField(item, 'password_env'),
+      totp_secret_env: optionalString(item, 'totp_secret_env'),
+      storage_state_path: stringField(item, 'storage_state_path'),
+    };
+    return role;
+  });
+  const ids = new Set(roles.map((role) => role.id));
+  if (!ids.has('admin') || !ids.has('facilitator')) {
+    throw new ConfigError(`${file} auth.roles must include admin and facilitator`);
+  }
+  return roles;
+}
+
+function prefixMap(testData: Record<string, unknown>, file: string): Record<DataTag, string> {
+  const value = recordField(testData, 'prefixes_by_tag');
+  const tags: DataTag[] = ['smoke', 'sanity', 'orchestration'];
+  const prefixes = {} as Record<DataTag, string>;
+  for (const tag of tags) {
+    prefixes[tag] = stringField(value, tag);
+  }
+  if (prefixes.orchestration !== 'AUTO_ORCH_') {
+    throw new ConfigError(`${file} test_data.prefixes_by_tag.orchestration must stay AUTO_ORCH_`);
+  }
+  return prefixes;
 }
 
 function accountList(testData: Record<string, unknown>): { role: string; username_env: string }[] {

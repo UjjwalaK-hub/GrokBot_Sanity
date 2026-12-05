@@ -64,8 +64,42 @@ const destructivePattern = new RegExp(`\\b(${DESTRUCTIVE_WORDS.join('|')})\\b`, 
  * Classify a step for G6. On production, both `destructive` and `doubt` block.
  * Assertions are not clicks. "Sign in" / "Sign out" / navigation / search are safe.
  */
+const SAFE_STARTS = [
+  'i open the confirmed login url',
+  'i sign in as the ',
+  'i sign out',
+  'i search user management',
+  'i search the media library',
+  'i open a user from user management',
+  'i export the studio sim data',
+];
+
+const DESTRUCTIVE_STARTS = [
+  'i create a journey',
+  'i add a stage',
+  'i add a node',
+  'i save the journey',
+  'i reorder the journey',
+  'i create a cohort',
+  'i add a test member',
+  'i assign the journey',
+  'i publish the journey',
+  'i create a notification',
+  'i push the current studio screen',
+];
+
+/** A send or invite of a notification is refused in every environment. */
+export function isRealNotificationSend(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  return /\b(send|invite)\b/.test(normalized) && /\b(notification|email|users)\b/.test(normalized);
+}
+
 export function classifyStep(kind: StepKind, text: string): ActionClass {
   const normalized = text.trim().toLowerCase();
+
+  if (SAFE_STARTS.some((start) => normalized.startsWith(start))) return 'safe';
+  if (DESTRUCTIVE_STARTS.some((start) => normalized.startsWith(start))) return 'destructive';
+  if (isRealNotificationSend(normalized)) return 'destructive';
 
   if (/^i delete\b/.test(normalized) || /^i confirm the deletion\b/.test(normalized)) return 'destructive';
   if (/^a (journey|cohort|user|participant)s? named ".+" exists$/.test(normalized)) return 'destructive';
@@ -99,6 +133,11 @@ function isAssertion(text: string): boolean {
   return (
     text.startsWith('the ') ||
     text.startsWith('there ') ||
+    text.startsWith('an ') ||
+    text.startsWith('a ') ||
+    text.startsWith('each ') ||
+    text.startsWith('studio ') ||
+    text.startsWith('user management should') ||
     text.startsWith('i should ') ||
     text.startsWith('opening the home page again should')
   );

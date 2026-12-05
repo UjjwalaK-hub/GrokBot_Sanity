@@ -72,5 +72,5 @@ export function hasTestDataPrefix(value: string, prefix: string): boolean {
 }
 
 export function includesRunId(value: string): boolean {
-  return value.includes('{run_id}') || /RUN-\d{8}-\d{4}-/i.test(value);
+  return value.includes('{run_id}') || value.includes('{stamp}') || /AUTO_(SMOKE|ORCH)_\d{8}T/.test(value) || /RUN-\d{8}-\d{4}-/i.test(value);
 }

@@ -1,4 +1,5 @@
 import type { EnvConfig, SuiteMode } from '../config/types';
+import { isUnconfirmed } from '../pages/locators';
 import type { ParsedStep, StepKind } from '../gherkin/parse';
 import { classifyStep } from './classify';
 import { hasTestDataPrefix, includesRunId, recordMentions } from './records';
@@ -40,6 +41,9 @@ export function guardG2EnvFlags(env: EnvConfig): GuardResult {
   if (env.env_id !== 'prod') {
     return pass('G2', 'PRE-RUN', 'Not production; writes are governed by the preprod ENV flags');
   }
+  if (env.safety.prod_writes_allowed) {
+    return pass('G2', 'PRE-RUN', 'Production writes are limited to the designated test client and cohort');
+  }
   if (env.read_only !== true || env.allow_destructive_actions !== false) {
     return block(
       'G2',
@@ -59,6 +63,23 @@ export function guardG2Suite(env: EnvConfig, suite: G2Suite): GuardResult {
       return warn('W1', 'PRE-SUITE', `${suite.id} is writes-data but env_allow lists prod; prod will be refused`);
     }
     return pass('G2', 'PRE-SUITE', `${suite.id} is not running on production`, suite.id);
+  }
+  if (env.safety.prod_writes_allowed) {
+    const writesRequested = suite.mode === 'writes-data' || suite.tags.map((tag) => tag.toLowerCase()).includes('@writes-data');
+    if (!writesRequested) return pass('G2', 'PRE-SUITE', `${suite.id} is read-only`, suite.id);
+    const ready = env.prod_writes.client.length > 0 && env.prod_writes.cohort.length > 0 && !isUnconfirmed(env.prod_writes.request_marker);
+    if (!ready) {
+      return block(
+        'G2',
+        'PRE-SUITE',
+        'suite',
+        false,
+        `${suite.id} cannot write on prod until the designated test client, cohort, and request marker are confirmed`,
+        'S1',
+        suite.id,
+      );
+    }
+    return pass('G2', 'PRE-SUITE', `${suite.id} may write only inside the designated prod test client`, suite.id);
   }
   const tags = suite.tags.map((tag) => tag.toLowerCase());
   const writes = suite.mode === 'writes-data' || tags.includes('@writes-data');
@@ -165,6 +186,10 @@ export function guardProdWrite(env: EnvConfig, method: string, url: string): Gua
   const appHost = hostnameOf(env.base_url);
   if (!host || !appHost || host !== appHost) return null;
   if (AUTH_PATH.test(urlPath(url))) return null;
+  const marker = env.prod_writes?.request_marker ?? '';
+  if (env.safety?.prod_writes_allowed && marker.length > 0 && !isUnconfirmed(marker) && url.includes(marker)) {
+    return null;
+  }
   return block(
     'G6',
     'ON-URL-CHANGE',
@@ -178,6 +203,18 @@ export function guardG4Names(env: EnvConfig, other: EnvConfig | null): GuardResu
   const prefix = env.env_id === 'prod' ? 'QA_PROD_' : 'QA_PREPROD_';
   const user = env.auth.username_env;
   const passwordEnv = env.auth.password_env;
+  const roles = env.auth.roles ?? [];
+  for (const role of roles) {
+    if (!role.username_env.startsWith(prefix) || !role.password_env.startsWith(prefix)) {
+      return block('G4', 'PRE-RUN', 'run', true, `Role ${role.id} credential names must start with ${prefix}`);
+    }
+    if (!role.storage_state_path.includes(env.env_id) || !role.storage_state_path.includes(role.id)) {
+      return block('G4', 'PRE-RUN', 'run', true, `Role ${role.id} storage state must be env- and role-specific`);
+    }
+    if (other?.auth.roles?.some((item) => item.username_env === role.username_env || item.password_env === role.password_env)) {
+      return block('G4', 'PRE-RUN', 'run', true, `Role ${role.id} must not share credential names with the other environment`);
+    }
+  }
   if (!user.startsWith(prefix) || !passwordEnv.startsWith(prefix)) {
     return block(
       'G4',
@@ -290,7 +327,8 @@ export function guardG8Hygiene(root: string): GuardResult {
 }
 
 export function guardG8Presence(env: EnvConfig, isSet: (name: string) => boolean): GuardResult {
-  const required = [env.auth.username_env, env.auth.password_env].filter((name) => name.length > 0);
+  const roleNames = (env.auth.roles ?? []).flatMap((role) => [role.username_env, role.password_env]);
+  const required = [...new Set([env.auth.username_env, env.auth.password_env, ...roleNames])].filter((name) => name.length > 0);
   const missing = required.filter((name) => !isSet(name));
   if (missing.length > 0) {
     return block(
@@ -306,12 +344,12 @@ export function guardG8Presence(env: EnvConfig, isSet: (name: string) => boolean
 
 export function guardG9(leftovers: string[]): GuardResult {
   if (leftovers.length === 0) {
-    return pass('G9', 'POST-RUN', 'No tracked QA_AUTO_ records left from this run');
+    return pass('G9', 'POST-RUN', 'No tracked AUTO_SMOKE_ or AUTO_ORCH_ records left from this run');
   }
   return warn(
     'G9',
     'POST-RUN',
-    `Leftover QA records (not deleted; UI cleanup is still a TODO): ${leftovers.join(', ')}`,
+    `Leftover AUTO_SMOKE_ or AUTO_ORCH_ records: ${leftovers.join(', ')}`,
   );
 }
 

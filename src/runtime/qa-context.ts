@@ -1,10 +1,16 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page, TestInfo } from '@playwright/test';
-import type { EnvConfig, ScenarioResult, ScenarioStatus, Severity } from '../config/types';
+import type { DataTag, EnvConfig, ScenarioResult, ScenarioStatus, Severity } from '../config/types';
 import { loadEnv } from '../config/load-env';
 import { abortPath, evidenceDir, recordsPath, repoRoot } from '../config/paths';
+import { isRealNotificationSend } from '../guards/classify';
 import { guardG3Navigation, guardG6, guardG7, guardProdWrite } from '../guards/guards';
+import { LOCATORS, requireConfirmed } from '../pages/locators';
+import { runCleanup } from './cleanup';
+import { forgetEntity, readLedger, rememberEntity } from './ledger';
+import { entityName, nameStamp } from './names';
+import { writesDisabledMessage } from './safety';
 import type { GuardResult } from '../guards/types';
 import { hasTestDataPrefix } from '../guards/records';
 import { redact } from '../guards/secrets';
@@ -56,6 +62,7 @@ export class QaContext {
   private forced: QaFailureDetail | null = null;
   private skipNote = '';
   readonly notes: string[] = [];
+  private readonly declaredSeverity: Severity | null;
   readonly consoleErrors: string[] = [];
   readonly networkHits: NetworkHit[] = [];
   readonly urls: string[] = [];
@@ -71,6 +78,8 @@ export class QaContext {
     this.env = env;
     this.other = other;
     this.runId = runId;
+    const tag = testInfo.tags.find((item) => /^@?S[1-4]$/.test(item));
+    this.declaredSeverity = tag ? (tag.replace('@', '') as Severity) : null;
   }
 
   static async create(page: Page, testInfo: TestInfo): Promise<QaContext> {
@@ -113,6 +122,17 @@ export class QaContext {
     const text = this.interpolate(input.text);
     this.current = { text, keyword: input.keyword, kind, todo: this.todoLines.has(input.line), line: input.line };
     this.assertSuiteTime();
+    if (isRealNotificationSend(text)) {
+      await this.throwBlocked({
+        status: 'BLOCKED',
+        reasonCode: 'GUARD-G6',
+        severity: 'S1',
+        message: 'Notifications are never sent to real users',
+        expected: 'no send or invite of a notification',
+        actual: text,
+        stopRun: true,
+      });
+    }
     const g6 = guardG6(this.env, kind, text, this.suiteId);
     this.logGuard(g6, 'PRE-STEP');
     if (g6.status === 'BLOCK') await this.throwBlocked(fromGuard(g6));
@@ -161,6 +181,50 @@ export class QaContext {
     const records = readRecords(this.root, this.runId);
     if (!records.deleted.includes(name)) records.deleted.push(name);
     writeRecords(this.root, this.runId, records);
+  }
+
+  assertWritesAllowed(): void {
+    if (!this.env.safety.writes_disabled) return;
+    throw new QaBlockedError({
+      status: 'BLOCKED',
+      reasonCode: 'READ-ONLY',
+      severity: 'S2',
+      message: writesDisabledMessage(this.env),
+      stopRun: false,
+    });
+  }
+
+  forceStatus(detail: QaFailureDetail): void {
+    this.forced = detail;
+    this.testInfo.annotations.push(
+      { type: 'qa-status', description: detail.status },
+      { type: 'qa-reason', description: detail.reasonCode },
+    );
+  }
+
+  trackNewEntity(kind: string): string {
+    const tag = this.dataTag();
+    const name = entityName(tag);
+    this.trackCreated(name);
+    rememberEntity(this.root, { name, tag, kind, runId: this.runId, createdAt: new Date().toISOString() });
+    return name;
+  }
+
+  async cleanupCreated(): Promise<void> {
+    const mine = readLedger(this.root).filter((entry) => entry.runId === this.runId);
+    const report = await runCleanup({
+      ledger: mine,
+      visible: [],
+      currentStamp: nameStamp(),
+      archive: async (name) => {
+        requireConfirmed(LOCATORS.archiveOrDelete);
+        this.trackDeleted(name);
+        forgetEntity(this.root, name);
+      },
+    });
+    if (report.failed.length > 0) {
+      this.notes.push(`Teardown ran for ${report.attempted} record(s); archive did not complete`);
+    }
   }
 
   invalidateSession(): void {
@@ -240,6 +304,10 @@ export class QaContext {
     this.applyAutomaticFindings();
     const result = this.toScenarioResult();
     const body = Buffer.from(JSON.stringify(result));
+    if (result.status === 'FAIL' && this.testInfo.tags.includes('@smoke')) {
+      mkdirSync(join(this.root, '.qa'), { recursive: true });
+      writeFileSync(abortPath(this.root), JSON.stringify({ runId: this.runId, reason: result.actual ?? 'smoke failure' }));
+    }
     await this.testInfo.attach('qa-result', { body, contentType: 'application/json' });
     await this.testInfo.attach('console.json', {
       body: Buffer.from(JSON.stringify(this.consoleErrors, null, 2)),
@@ -252,6 +320,13 @@ export class QaContext {
     if ((result.status === 'FAIL' || result.status === 'BLOCKED') && this.env.evidence.screenshot_on_failure) {
       await this.capture(result.status);
     }
+  }
+
+  private dataTag(): DataTag {
+    const tags = this.testInfo.tags;
+    if (tags.includes('@orchestration')) return 'orchestration';
+    if (tags.includes('@sanity')) return 'sanity';
+    return 'smoke';
   }
 
   private bindFromPlan(stored: ReturnType<typeof readStoredPlan>, testInfo: TestInfo): void {
@@ -270,7 +345,7 @@ export class QaContext {
       return;
     }
     const file = testInfo.file ?? '';
-    const fromFile = /((?:SAN|PRD)-\d+)/.exec(file);
+    const fromFile = /((?:SMK|SAN|PRD)-\d+)/.exec(file);
     this.suiteId = fromFile?.[1] ?? 'UNKNOWN';
     this.scenarioName = title;
   }
@@ -395,7 +470,7 @@ export class QaContext {
       example_row: this.exampleRow,
       env: this.env.env_id,
       status,
-      severity: failed ? (errorDetail?.severity ?? 'S3') : null,
+      severity: this.declaredSeverity ?? (failed ? (errorDetail?.severity ?? 'S3') : null),
       failed_step: failed ? (this.current ? `${this.current.keyword} ${this.current.text}` : null) : null,
       expected: failed ? (errorDetail?.expected ?? null) : null,
       actual: failed ? (errorDetail?.actual ?? errorDetail?.message ?? null) : null,

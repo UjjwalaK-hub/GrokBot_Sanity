@@ -28,7 +28,7 @@ export function guardsLine(guards: GuardResult[]): string {
 }
 
 export function rollupStatuses(statuses: readonly string[]): RunStatus | 'SKIPPED' {
-  const normalized = statuses.map((status) => (status === 'PASS (flaky)' ? 'PASS' : status));
+  const normalized = statuses.map((status) => (status === 'FLAKY' ? 'PASS' : status));
   if (normalized.includes('FAIL')) return 'FAIL';
   if (normalized.includes('BLOCKED')) return 'BLOCKED';
   if (normalized.includes('PASS')) return 'PASS';
@@ -40,20 +40,46 @@ export function suiteRollups(plan: RunPlan, scenarios: ScenarioResult[]): SuiteR
   return plan.suites.map((suite) => {
     const rows = scenarios.filter((scenario) => scenario.suite_id === suite.id);
     if (rows.length === 0) return fromDisposition(suite);
-    const pass = rows.filter((row) => row.status === 'PASS' || row.status === 'PASS (flaky)').length;
+    const pass = rows.filter((row) => row.status === 'PASS' || row.status === 'FLAKY').length;
     const status = rollupStatuses(rows.map((row) => row.status));
     return { id: suite.id, title: suite.title, status, pass, total: rows.length, reason: suite.reason };
   });
 }
 
-export function countScenarios(scenarios: ScenarioResult[]): { total: number; pass: number; fail: number; blocked: number; skipped: number } {
+export function countScenarios(scenarios: ScenarioResult[]): { total: number; pass: number; fail: number; flaky: number; blocked: number; skipped: number } {
   return {
     total: scenarios.length,
-    pass: scenarios.filter((scenario) => scenario.status === 'PASS' || scenario.status === 'PASS (flaky)').length,
+    pass: scenarios.filter((scenario) => scenario.status === 'PASS').length,
     fail: scenarios.filter((scenario) => scenario.status === 'FAIL').length,
+    flaky: scenarios.filter((scenario) => scenario.status === 'FLAKY').length,
     blocked: scenarios.filter((scenario) => scenario.status === 'BLOCKED').length,
     skipped: scenarios.filter((scenario) => scenario.status === 'SKIPPED').length,
   };
+}
+
+export function criticalFailureCount(scenarios: ScenarioResult[]): number {
+  return scenarios.filter((scenario) => scenario.status === 'FAIL' && scenario.suite_id.startsWith('SMK-')).length;
+}
+
+export function verdictLine(envId: string, result: RunStatus, critical: number, failures: number): string {
+  const name = envId.toLowerCase() === 'prod' ? 'PROD' : 'PRE-PROD';
+  if (result === 'UNSTABLE') return `STUDIO ${name}: UNSTABLE (${critical} critical failures)`;
+  if (result === 'FAIL') return `STUDIO ${name}: FAIL (${failures} failures)`;
+  if (result === 'BLOCKED') return `STUDIO ${name}: BLOCKED`;
+  return `STUDIO ${name}: HEALTHY`;
+}
+
+export function scenarioTable(scenarios: ScenarioResult[]): string {
+  if (scenarios.length === 0) return '';
+  const header = '| Scenario | Status | Severity | Evidence |';
+  const rule = '| --- | --- | --- | --- |';
+  const rows = scenarios.map((scenario) => {
+    const calls = scenario.network_failures.length > 0 ? scenario.network_failures.slice(0, 3).join('; ') : 'none';
+    const evidence = `console ${scenario.console_errors}; failed calls ${calls}; ${scenario.evidence || 'no screenshot'}`;
+    const title = `${scenario.suite_id} ${scenario.scenario}`.replaceAll('|', '/');
+    return `| ${title} | ${scenario.status} | ${scenario.severity ?? '-'} | ${evidence.replaceAll('|', '/')} |`;
+  });
+  return ['', header, rule, ...rows, ''].join('\n');
 }
 
 export function severityCounts(guards: GuardResult[], scenarios: ScenarioResult[]): Record<Severity, number> {
@@ -106,13 +132,16 @@ export function formatRunSummary(input: {
   const suites = suiteRollups(input.plan, input.scenarios);
   const issues = topIssues(input.plan.guards, input.scenarios);
   const duration = formatDuration(Math.max(0, (input.endedAt.getTime() - input.plan.started.getTime()) / 1000));
+  const result = input.plan.dry_run ? input.plan.result : runResult(input.plan, suites, input.scenarios);
+  const critical = criticalFailureCount(input.scenarios);
   const title = input.plan.dry_run ? 'QA SANITY DRY RUN' : 'QA SANITY RUN';
   const lines = [
+    verdictLine(input.plan.env_id, result, critical, counts.fail),
     `${title}  ${input.plan.run_id}`,
     `Env: ${input.plan.env_id} (${input.plan.base_url || 'unknown'})   Started: ${formatIstSummary(input.plan.started)}   Duration: ${duration.m}m ${duration.s}s`,
     `Trigger: on demand by ${input.plan.requester}   Selection: ${input.plan.selection}`,
-    `Result: ${input.plan.dry_run ? input.plan.result : runResult(input.plan, suites)}`,
-    `Suites: ${suites.length}  Scenarios: ${input.plan.dry_run ? input.plan.scenario_total : counts.total} | PASS ${counts.pass} | FAIL ${counts.fail} | BLOCKED ${counts.blocked} | SKIPPED ${counts.skipped}`,
+    `Result: ${result}`,
+    `Suites: ${suites.length}  Scenarios: ${input.plan.dry_run ? input.plan.scenario_total : counts.total} | PASS ${counts.pass} | FAIL ${counts.fail} | FLAKY ${counts.flaky} | BLOCKED ${counts.blocked} | SKIPPED ${counts.skipped}`,
     `Severity: S1 ${severity.S1} | S2 ${severity.S2} | S3 ${severity.S3} | S4 ${severity.S4}`,
     `Guards: ${guardsLine(input.plan.guards)}`,
     '',
@@ -126,6 +155,7 @@ export function formatRunSummary(input: {
         )
       : ['  (none)']),
     `Evidence: ${input.evidence}`,
+    scenarioTable(input.scenarios),
   ];
   if (input.plan.dry_run) {
     lines.push('Dry run: features were parsed and guards were evaluated. No browser was opened.');
@@ -138,8 +168,9 @@ export function formatRunSummary(input: {
   return `${lines.join('\n')}\n`;
 }
 
-export function runResult(plan: RunPlan, suites: SuiteRollup[]): RunStatus {
+export function runResult(plan: RunPlan, suites: SuiteRollup[], scenarios: ScenarioResult[] = []): RunStatus {
   if (!plan.will_execute && plan.result === 'BLOCKED') return 'BLOCKED';
+  if (criticalFailureCount(scenarios) > 0) return 'UNSTABLE';
   const statuses = suites.map((suite) => suite.status).filter((status) => status !== 'PLANNED');
   const rolled = rollupStatuses(statuses);
   if (rolled === 'FAIL') return 'FAIL';
@@ -186,5 +217,5 @@ function unique(values: string[]): string[] {
 }
 
 export function isPassingStatus(status: ScenarioStatus | string): boolean {
-  return status === 'PASS' || status === 'PASS (flaky)';
+  return status === 'PASS' || status === 'FLAKY';
 }

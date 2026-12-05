@@ -1,34 +1,18 @@
-# =====================================================================
-# SUITE-REGISTRY : the single source of truth for what may run where.
-# A feature file that is NOT registered here is NEVER run (QA-GUARDS G5).
-# Consumed by the AI orchestrator (ORCH-PROMPT) and by Playwright/Cucumber
-# (filter features by env + tags). Keys are snake_case and STABLE.
-#
-# Field reference
-#   id            unique, matches the Feature tag (@SAN-001) and file prefix
-#   file          path relative to the hub root
-#   title         human name
-#   env_allow     list of env_id values from 01_ENV (preprod | prod)
-#   mode          read-only | writes-data   (writes-data can NEVER list prod)
-#   tags          extra tags, must also appear on the Feature line
-#   priority      P1 (run first) .. P4; ties run in registry order
-#   enabled       false = skipped and reported as SKIPPED
-#   owner         who to ask about this suite
-#   stop_on_s1    abort the rest of the run if this suite hits an S1
-#   timeout_min   max wall-clock minutes for the whole suite
-# =====================================================================
+# Suite registry. A feature that is not listed here never runs.
+# @orchestration is reserved for a later tag. Do not add that suite here yet.
+# Its data prefix is AUTO_ORCH_<timestamp> (see test_data.prefixes_by_tag).
 schema_version: 1
 
 defaults:
   priority_order: [P1, P2, P3, P4]
-  continue_on_failure: true          # keep going unless an S1 is raised
+  continue_on_failure: true
   stop_on_s1: true
-  timeout_min: 20
+  timeout_min: 10
 
 suites:
-  - id: PRD-001
-    file: 02_SUITES/PRD-001_Platform-Health.feature
-    title: "Platform Health (prod-safe)"
+  - id: SMK-001
+    file: 02_SUITES/SMK-001_Application-Load.feature
+    title: "Application load"
     env_allow: [preprod, prod]
     mode: read-only
     tags: ["@prod-safe", "@smoke", "@P1"]
@@ -36,35 +20,167 @@ suites:
     enabled: true
     owner: "Ujjwala Kadam"
     stop_on_s1: true
-    timeout_min: 10
+    timeout_min: 5
 
-  - id: SAN-001
-    file: 02_SUITES/SAN-001_Journey-Creation.feature
-    title: "Journey Creation"
-    env_allow: [preprod]
-    mode: writes-data
-    tags: ["@preprod", "@writes-data", "@smoke", "@P1"]
+  - id: SMK-002
+    file: 02_SUITES/SMK-002_Role-Sign-In.feature
+    title: "Role sign-in and app chooser"
+    env_allow: [preprod, prod]
+    mode: read-only
+    tags: ["@prod-safe", "@smoke", "@P1"]
     priority: P1
     enabled: true
     owner: "Ujjwala Kadam"
     stop_on_s1: true
-    timeout_min: 20
+    timeout_min: 5
 
-  - id: SAN-002
-    file: 02_SUITES/SAN-002_Cohort-Setup.feature
-    title: "Cohort Setup"
-    env_allow: [preprod]
-    mode: writes-data
-    tags: ["@preprod", "@writes-data", "@P2"]
-    priority: P2
+  - id: SMK-003
+    file: 02_SUITES/SMK-003_Dashboard-Navigation.feature
+    title: "Dashboard and sidebar"
+    env_allow: [preprod, prod]
+    mode: read-only
+    tags: ["@prod-safe", "@smoke", "@P1"]
+    priority: P1
     enabled: true
     owner: "Ujjwala Kadam"
     stop_on_s1: true
-    timeout_min: 20
-    depends_on: [SAN-001]            # optional: needs a journey to exist (it creates its own if missing)
+    timeout_min: 5
 
-# Named selections you can ask for by name, e.g. "run smoke on preprod"
+  - id: SMK-004
+    file: 02_SUITES/SMK-004_Session.feature
+    title: "Sign-out and session expiry"
+    env_allow: [preprod, prod]
+    mode: read-only
+    tags: ["@prod-safe", "@smoke", "@P1"]
+    priority: P1
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: true
+    timeout_min: 5
+
+  - id: SAN-001
+    file: 02_SUITES/SAN-001_Auth.feature
+    title: "Authentication"
+    env_allow: [preprod, prod]
+    mode: read-only
+    tags: ["@prod-safe", "@sanity", "@P1"]
+    priority: P1
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: true
+    timeout_min: 10
+
+  - id: SAN-002
+    file: 02_SUITES/SAN-002_User-Management.feature
+    title: "User Management"
+    env_allow: [preprod, prod]
+    mode: read-only
+    tags: ["@prod-safe", "@sanity", "@P2"]
+    priority: P2
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: false
+    timeout_min: 10
+
+  - id: SAN-003
+    file: 02_SUITES/SAN-003_Cohort-List.feature
+    title: "Cohort list"
+    env_allow: [preprod, prod]
+    mode: read-only
+    tags: ["@prod-safe", "@sanity", "@P2"]
+    priority: P2
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: false
+    timeout_min: 10
+
+  - id: SAN-004
+    file: 02_SUITES/SAN-004_Journey-Editor.feature
+    title: "Journey editor"
+    env_allow: [preprod]
+    mode: writes-data
+    tags: ["@preprod", "@writes-data", "@sanity", "@P1"]
+    priority: P1
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: true
+    timeout_min: 10
+
+  - id: SAN-005
+    file: 02_SUITES/SAN-005_Blueprints.feature
+    title: "Blueprint rules"
+    env_allow: [preprod]
+    mode: writes-data
+    tags: ["@preprod", "@writes-data", "@sanity", "@P2"]
+    priority: P2
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: false
+    timeout_min: 10
+
+  - id: SAN-006
+    file: 02_SUITES/SAN-006_Cohorts-Assignments.feature
+    title: "Cohorts and assignments"
+    env_allow: [preprod]
+    mode: writes-data
+    tags: ["@preprod", "@writes-data", "@sanity", "@P2"]
+    priority: P2
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: false
+    timeout_min: 10
+
+  - id: SAN-007
+    file: 02_SUITES/SAN-007_Publish.feature
+    title: "Publish pipeline"
+    env_allow: [preprod]
+    mode: writes-data
+    tags: ["@preprod", "@writes-data", "@sanity", "@P1"]
+    priority: P1
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: true
+    timeout_min: 10
+
+  - id: SAN-008
+    file: 02_SUITES/SAN-008_Notifications.feature
+    title: "Notifications"
+    env_allow: [preprod]
+    mode: writes-data
+    tags: ["@preprod", "@writes-data", "@sanity", "@P2"]
+    priority: P2
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: false
+    timeout_min: 10
+
+  - id: SAN-009
+    file: 02_SUITES/SAN-009_Media-Manager.feature
+    title: "Media Manager"
+    env_allow: [preprod, prod]
+    mode: read-only
+    tags: ["@prod-safe", "@sanity", "@P3"]
+    priority: P3
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: false
+    timeout_min: 10
+
+  - id: SAN-010
+    file: 02_SUITES/SAN-010_Studio-Sims.feature
+    title: "Studio side of sims"
+    env_allow: [preprod]
+    mode: writes-data
+    tags: ["@preprod", "@writes-data", "@sanity", "@P2"]
+    priority: P2
+    enabled: true
+    owner: "Ujjwala Kadam"
+    stop_on_s1: false
+    timeout_min: 10
+
 selections:
   smoke: { tags_any: ["@smoke"] }
-  prod_health: { ids: [PRD-001] }
+  sanity: { tags_any: ["@sanity"] }
+  studio: { tags_any: ["@smoke", "@sanity"] }
+  prod_health: { tags_any: ["@smoke"] }
   full_preprod: { env: preprod, all_enabled: true }

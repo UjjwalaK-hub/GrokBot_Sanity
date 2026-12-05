@@ -56,6 +56,6 @@ export function classifySsoScreen(text: string, url: string, totpConfigured: boo
   return { kind: 'unknown' };
 }
 
-export function mfaRequiredMessage(envId: string): string {
-  return `MFA required: run "npm run auth:${envId}" headed locally to refresh .auth/${envId}.storageState.json`;
+export function mfaRequiredMessage(envId: string, role = 'admin'): string {
+  return `MFA required without a configured TOTP. The run is BLOCKED. Refresh .auth/${envId}-${role}.storageState.json with "npm run auth:${envId}" on a machine with a display.`;
 }
