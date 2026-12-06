@@ -2,17 +2,18 @@ import type { Page } from '@playwright/test';
 import { QaBlockedError } from '../runtime/errors';
 
 /**
- * Every BTS Studio control the owner has not confirmed.
- * A step that needs one of these stops as BLOCKED. It does not guess a label.
- * Confirmed locators, when the owner supplies them, may only be role, test id, or label.
+ * BTS Studio controls. Confirmed ones are role, test id, or label only.
+ * A step that needs an unconfirmed control stops as BLOCKED. It does not guess a label.
+ * Values confirmed on https://admintest.bts-studio.com on 2026-12-06 are marked confirmed.
+ * Production was not confirmed. Prod still has no login path, so a prod run stays blocked.
  */
-export type AriaRole = 'button' | 'link' | 'heading' | 'textbox' | 'tab' | 'navigation' | 'menuitem';
+export type AriaRole = 'button' | 'link' | 'heading' | 'textbox' | 'tab' | 'navigation' | 'menuitem' | 'list';
 
 export type LocatorToken =
   | { state: 'unconfirmed'; token: string }
-  | { state: 'confirmed'; by: 'role'; role: AriaRole; name: string }
+  | { state: 'confirmed'; by: 'role'; role: AriaRole; name: string; exact?: boolean; level?: number }
   | { state: 'confirmed'; by: 'testid'; testId: string }
-  | { state: 'confirmed'; by: 'label'; name: string };
+  | { state: 'confirmed'; by: 'label'; name: string; exact?: boolean };
 
 export type ConfirmedLocator = Exclude<LocatorToken, { state: 'unconfirmed' }>;
 
@@ -20,23 +21,60 @@ function pending(description: string): LocatorToken {
   return { state: 'unconfirmed', token: `TODO_CONFIRM_LOCATOR: ${description}` };
 }
 
+function role(roleName: AriaRole, name: string, options?: { exact?: boolean; level?: number }): LocatorToken {
+  const exact = options?.exact !== false;
+  if (options?.level === undefined) return { state: 'confirmed', by: 'role', role: roleName, name, exact };
+  return { state: 'confirmed', by: 'role', role: roleName, name, exact, level: options.level };
+}
+
+function label(name: string): LocatorToken {
+  return { state: 'confirmed', by: 'label', name, exact: true };
+}
+
+/** Paths confirmed on pre-prod. The Facilitator app landing route is still a placeholder. */
+export const ROUTES = {
+  login: '/login',
+  adminHome: '/',
+  library: '/media',
+  openFacilitator: '/open-facilitator',
+} as const;
+
+/** Confirmed sentences that are not controls. Checked with exact text, not a guessed selector. */
+export const CONFIRMED_COPY = {
+  appChooserPrompt: 'You have access to more than one experience. Pick where you want to go.',
+  administrationSubtitle: 'Manage users & settings',
+  librarySubtitle: 'Create & curate shared assets',
+  facilitatorSubtitle: 'Manage live sessions',
+} as const;
+
 export const LOCATORS = {
-  loginHeading: pending('login page heading'),
-  loginEmail: pending('email field on the login page'),
-  loginPassword: pending('password field on the login page'),
-  loginSubmit: pending('email/password submit control'),
-  loginMicrosoft: pending('Microsoft SSO control'),
-  signedInMarker: pending('signed-in marker visible only after login'),
-  landingRoute: pending('post-login landing route'),
-  appChooserAdmin: pending('app chooser option that routes the Admin role'),
-  appChooserFacilitator: pending('app chooser option that routes the Facilitator role'),
-  landingAdmin: pending('landing route after the Admin app chooser selection'),
+  loginHeading: role('heading', 'Sign in to your account'),
+  loginEmail: label('Email address'),
+  loginPassword: label('Password'),
+  loginSubmit: role('button', 'Sign in'),
+  loginMicrosoft: role('button', 'Sign in with Microsoft'),
+  signedInMarker: role('button', 'User menu'),
+  appChooserHeading: role('heading', 'Choose your app'),
+  appChooserAdmin: role('button', 'Admin portal'),
+  appChooserFacilitator: role('button', 'Facilitator app'),
+  appChooserDashboard: role('button', 'Dashboard app'),
   landingFacilitator: pending('landing route after the Facilitator app chooser selection'),
-  dashboard: pending('dashboard landmark after sign-in'),
-  sidebarCommunication: pending('main sidebar item for Communication'),
-  sidebarMediaManager: pending('main sidebar item for Media Manager'),
-  sidebarRest: pending('the other main sidebar items besides Communication and Media Manager'),
-  signOut: pending('sign-out control'),
+  notifications: role('button', 'Notifications'),
+  openApps: role('button', 'Open apps'),
+  dashboard: role('heading', 'Clients', { level: 2 }),
+  newClient: role('button', 'New client'),
+  recentActivity: role('list', 'Recent activity'),
+  homeAdministration: role('heading', 'Administration'),
+  homeAdminShortcut: role('link', 'Admin'),
+  homeUsersShortcut: role('link', 'Users'),
+  homeProfileShortcut: role('link', 'Profile'),
+  homeAgentGarden: role('link', 'Agent Garden'),
+  homeLibrary: role('link', 'Library', { exact: false }),
+  homeFacilitator: role('link', 'Facilitator', { exact: false }),
+  libraryDestination: pending('page content after the Library card (/media)'),
+  facilitatorDestination: pending('page content after the Facilitator home link (/open-facilitator)'),
+  administrationDestination: pending('page content after an Administration shortcut (Admin, Users, Profile, or Agent Garden)'),
+  signOut: role('button', 'Sign out'),
   sessionExpiry: pending('how a session expires'),
   invalidLoginError: pending('message shown for an invalid password'),
   adminOnlyArea: pending('admin-only area used for the role check'),
@@ -124,23 +162,30 @@ export function requireAll(specs: readonly LocatorToken[]): void {
 }
 
 export type LocatorCall =
-  | { method: 'getByRole'; role: AriaRole; name: string }
+  | { method: 'getByRole'; role: AriaRole; name: string; exact: boolean; level?: number }
   | { method: 'getByTestId'; testId: string }
-  | { method: 'getByLabel'; name: string };
+  | { method: 'getByLabel'; name: string; exact: boolean };
 
-/** The only locator calls the suite will make once a control is confirmed. */
+/** The only locator calls the suite will make once a control is confirmed. Names match exactly unless a card title includes its subtitle. */
 export function describeLocator(spec: ConfirmedLocator): LocatorCall {
-  if (spec.by === 'role') return { method: 'getByRole', role: spec.role, name: spec.name };
+  if (spec.by === 'role') {
+    const exact = spec.exact !== false;
+    if (spec.level === undefined) return { method: 'getByRole', role: spec.role, name: spec.name, exact };
+    return { method: 'getByRole', role: spec.role, name: spec.name, exact, level: spec.level };
+  }
   if (spec.by === 'testid') return { method: 'getByTestId', testId: spec.testId };
-  return { method: 'getByLabel', name: spec.name };
+  return { method: 'getByLabel', name: spec.name, exact: spec.exact !== false };
 }
 
 export function locatorFor(page: Page, spec: LocatorToken) {
   const confirmed = requireConfirmed(spec);
   const call = describeLocator(confirmed);
-  if (call.method === 'getByRole') return page.getByRole(call.role, { name: call.name });
+  if (call.method === 'getByRole') {
+    if (call.level === undefined) return page.getByRole(call.role, { name: call.name, exact: call.exact });
+    return page.getByRole('heading', { name: call.name, exact: call.exact, level: call.level });
+  }
   if (call.method === 'getByTestId') return page.getByTestId(call.testId);
-  return page.getByLabel(call.name);
+  return page.getByLabel(call.name, { exact: call.exact });
 }
 
 export const LOGIN_CONTROL_TOKENS = [
@@ -150,7 +195,9 @@ export const LOGIN_CONTROL_TOKENS = [
   LOCATORS.loginSubmit,
   LOCATORS.loginMicrosoft,
   LOCATORS.signedInMarker,
-  LOCATORS.landingRoute,
+  LOCATORS.appChooserHeading,
+  LOCATORS.appChooserAdmin,
+  LOCATORS.appChooserFacilitator,
 ] as const;
 
 export function loginControlsConfirmed(): boolean {

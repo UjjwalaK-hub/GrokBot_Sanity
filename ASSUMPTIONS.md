@@ -5,8 +5,8 @@ Nothing in this suite has been executed against the live BTS Studio app.
 ## Confirmed by the owner
 
 - Pre-prod login URL: `https://admintest.bts-studio.com/login`
-- Sign-in can be Microsoft SSO or email/password. The control labels are not confirmed.
-- Roles are Admin and Facilitator.
+- Sign-in can be Microsoft SSO or email/password. Pre-prod labels confirmed on 2026-12-06 are in the next section. Production labels are not confirmed.
+- Roles are Admin and Facilitator. One pre-prod test account can open both apps. When `QA_PREPROD_FACILITATOR_USER` and `QA_PREPROD_FACILITATOR_PASSWORD` are both unset, the Facilitator role uses the Admin env vars and the run logs that fallback without printing values. Prod does not fall back.
 - The production URL is not known. Production stays read-only until it is configured.
 - Records this suite creates are named `AUTO_SMOKE_<timestamp>`.
 - A later `@orchestration` tag would use `AUTO_ORCH_<timestamp>`. That tag is not a suite yet.
@@ -15,6 +15,32 @@ Nothing in this suite has been executed against the live BTS Studio app.
 - Production writes, if explicitly enabled, may target only a designated test client and cohort.
 - Notifications are never sent to real users.
 - Out of scope: accessibility, performance and load, and the sim's own UI or scoring.
+
+## Confirmed on pre-prod 2026-12-06
+
+Confirmed on `https://admintest.bts-studio.com`. These values were recorded from that check. This suite was not executed against the live app while they were filled in.
+
+- Login heading: "Sign in to your account"
+- Email textbox label: "Email address"
+- Password textbox label: "Password"
+- Button: "Sign in"
+- Button: "Sign in with Microsoft"
+- Email/password sign-in works for the test account and does not ask for MFA. Pre-prod `auth.method` is `email_password`.
+- After submit, the URL stays on `/login` and the app chooser is shown.
+- App chooser heading: "Choose your app"
+- App chooser text: "You have access to more than one experience. Pick where you want to go."
+- App chooser buttons: "Admin portal", "Facilitator app", "Dashboard app"
+- Admin chooses "Admin portal". Facilitator chooses "Facilitator app".
+- After "Admin portal", the landing URL is `https://admintest.bts-studio.com/` (path `/`). Wait for the signed-in marker. The chooser may stay visible for a moment. Do not sleep.
+- Signed-in marker: button "User menu" (top-right banner, shows initials)
+- Also on the admin home: button "Notifications", button "Open apps", heading "Clients", button "New client", list "Recent activity"
+- Sign out: open button "User menu", then button "Sign out"
+- Admin home has no left sidebar.
+- Banner link "Facilitator" goes to `/open-facilitator`
+- Card "Administration", subtitle "Manage users & settings", shortcuts "Admin", "Users", "Profile", "Agent Garden". Where those shortcuts land is not confirmed.
+- Card "Library", subtitle "Create & curate shared assets", goes to `/media`. The page content is not confirmed.
+- Card "Facilitator", subtitle "Manage live sessions", goes to `/open-facilitator`. The page content is not confirmed.
+- The route after choosing "Facilitator app" is not confirmed.
 
 ## How unconfirmed UI is handled
 
@@ -30,22 +56,10 @@ Session expiry is not simulated by deleting cookies. The step waits until the ow
 
 Replace each placeholder with a confirmed role, test id, or label before the step can pass. Config lines are values the owner sets; they are not UI labels.
 
-- `TODO_CONFIRM_LOCATOR: login page heading`
-- `TODO_CONFIRM_LOCATOR: email field on the login page`
-- `TODO_CONFIRM_LOCATOR: password field on the login page`
-- `TODO_CONFIRM_LOCATOR: email/password submit control`
-- `TODO_CONFIRM_LOCATOR: Microsoft SSO control`
-- `TODO_CONFIRM_LOCATOR: signed-in marker visible only after login`
-- `TODO_CONFIRM_LOCATOR: post-login landing route`
-- `TODO_CONFIRM_LOCATOR: app chooser option that routes the Admin role`
-- `TODO_CONFIRM_LOCATOR: app chooser option that routes the Facilitator role`
-- `TODO_CONFIRM_LOCATOR: landing route after the Admin app chooser selection`
 - `TODO_CONFIRM_LOCATOR: landing route after the Facilitator app chooser selection`
-- `TODO_CONFIRM_LOCATOR: dashboard landmark after sign-in`
-- `TODO_CONFIRM_LOCATOR: main sidebar item for Communication`
-- `TODO_CONFIRM_LOCATOR: main sidebar item for Media Manager`
-- `TODO_CONFIRM_LOCATOR: the other main sidebar items besides Communication and Media Manager`
-- `TODO_CONFIRM_LOCATOR: sign-out control`
+- `TODO_CONFIRM_LOCATOR: page content after the Library card (/media)`
+- `TODO_CONFIRM_LOCATOR: page content after the Facilitator home link (/open-facilitator)`
+- `TODO_CONFIRM_LOCATOR: page content after an Administration shortcut (Admin, Users, Profile, or Agent Garden)`
 - `TODO_CONFIRM_LOCATOR: how a session expires`
 - `TODO_CONFIRM_LOCATOR: message shown for an invalid password`
 - `TODO_CONFIRM_LOCATOR: admin-only area used for the role check`

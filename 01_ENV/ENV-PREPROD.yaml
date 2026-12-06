@@ -1,7 +1,8 @@
 # ENV-PREPROD : BTS Studio pre-production.
 # Credentials are env var NAMES only. Never put secret values here.
-# UI strings the owner has not confirmed are TODO_CONFIRM_LOCATOR placeholders.
-# They are listed in ASSUMPTIONS.md. Do not replace them with a guess.
+# Login, app chooser, and admin-home strings confirmed on 2026-12-06 are filled below.
+# Anything still marked TODO_CONFIRM_LOCATOR is not confirmed. Do not guess.
+# Production is a different file and stays blocked. Do not copy these values there.
 schema_version: 1
 env_id: preprod
 display_name: "BTS Studio - Pre-Prod"
@@ -19,9 +20,10 @@ read_only: false
 allow_destructive_actions: true
 
 auth:
-  method: microsoft_sso
-  methods: [microsoft_sso, email_password]
-  sso_button_text: "TODO_CONFIRM_LOCATOR: Microsoft SSO control"
+  # Email/password is the confirmed pre-prod method. The test account is not asked for MFA.
+  method: email_password
+  methods: [email_password, microsoft_sso]
+  sso_button_text: "Sign in with Microsoft"
   sso_host: "login.microsoftonline.com"
   tenant_hint: ""
   username_env: QA_PREPROD_ADMIN_USER
@@ -31,11 +33,14 @@ auth:
   session_max_age_hours: 8
   login_path: "/login"
   login_page:
-    heading_text: "TODO_CONFIRM_LOCATOR: login page heading"
-    email_placeholder: "TODO_CONFIRM_LOCATOR: email field on the login page"
-    sign_in_button_text: "TODO_CONFIRM_LOCATOR: email/password submit control"
-  post_login_url_pattern: "TODO_CONFIRM_LOCATOR: post-login landing route"
-  post_login_marker: "TODO_CONFIRM_LOCATOR: signed-in marker visible only after login"
+    heading_text: "Sign in to your account"
+    # Accessible name of the email textbox. It is a label, not an HTML placeholder.
+    email_placeholder: "Email address"
+    sign_in_button_text: "Sign in"
+  # Signed-in admin home after "Admin portal". The app chooser itself stays on /login.
+  # Pattern matches https://admintest.bts-studio.com and the same URL with one trailing slash.
+  post_login_url_pattern: '^https://admintest\.bts-studio\.com/?$'
+  post_login_marker: "User menu"
   roles:
     - id: admin
       username_env: QA_PREPROD_ADMIN_USER
@@ -43,6 +48,8 @@ auth:
       totp_secret_env: QA_PREPROD_ADMIN_TOTP
       storage_state_path: ".auth/preprod-admin.storageState.json"
     - id: facilitator
+      # If both of these are unset, pre-prod uses the Admin pair above and logs that fallback.
+      # Prod never falls back. The Facilitator app landing route is still unconfirmed.
       username_env: QA_PREPROD_FACILITATOR_USER
       password_env: QA_PREPROD_FACILITATOR_PASSWORD
       totp_secret_env: QA_PREPROD_FACILITATOR_TOTP

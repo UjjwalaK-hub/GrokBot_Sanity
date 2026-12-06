@@ -36,7 +36,7 @@ suites:
 
   - id: SMK-003
     file: 02_SUITES/SMK-003_Dashboard-Navigation.feature
-    title: "Dashboard and sidebar"
+    title: "Dashboard and home navigation"
     env_allow: [preprod, prod]
     mode: read-only
     tags: ["@prod-safe", "@smoke", "@P1"]

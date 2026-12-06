@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EnvConfig } from '../src/config/types';
+import { readRoleCredentials } from '../src/auth/credentials';
 import { loadEnv } from '../src/config/load-env';
 import { classifyStep } from '../src/guards/classify';
 import { guardG1, guardG2EnvFlags, guardG2Suite, guardG3Base, guardG3Navigation, guardG4Names, guardG6, guardG7, guardG8Hygiene, guardG8Presence, guardProdWrite } from '../src/guards/guards';
@@ -72,6 +73,19 @@ test('G3 blocks placeholder prod URLs and lookalike hosts', () => {
     resourceType: 'document',
   });
   assert.equal(firstMismatch.status, 'BLOCK');
+
+  const preprodLogin = guardG3Navigation(preprod, prod, {
+    url: 'https://admintest.bts-studio.com/login',
+    isFirstDocument: true,
+    resourceType: 'document',
+  });
+  assert.equal(preprodLogin.status, 'PASS');
+  const prodGuess = guardG3Navigation(prod, preprod, {
+    url: 'https://admin.bts-studio.com/login',
+    isFirstDocument: true,
+    resourceType: 'document',
+  });
+  assert.equal(prodGuess.status, 'BLOCK');
 
   const sso = guardG3Navigation(live, preprod, {
     url: 'https://login.microsoftonline.com/common/oauth2/authorize',
@@ -191,6 +205,70 @@ test('G8 scans the hub and checks credential presence without printing values', 
   const missing = guardG8Presence(env, () => false);
   assert.equal(missing.status, 'BLOCK');
   assert.match(missing.message, /QA_PREPROD_ADMIN_USER/);
+  assert.match(missing.message, /QA_PREPROD_FACILITATOR_USER/);
   assert.doesNotMatch(missing.message, /password=/i);
-  assert.equal(guardG8Presence(env, () => true).status, 'PASS');
+  const ready = guardG8Presence(env, () => true);
+  assert.equal(ready.status, 'PASS');
+  assert.doesNotMatch(ready.message, /using the pre-prod Admin/);
+});
+
+test('G8 lets preprod Facilitator fall back to Admin credentials and stays strict on prod', () => {
+  const preprod = loadEnv(repoRoot(), 'preprod');
+  const prod = loadEnv(repoRoot(), 'prod');
+  const onlyPreprodAdmin = (name: string) => name === 'QA_PREPROD_ADMIN_USER' || name === 'QA_PREPROD_ADMIN_PASSWORD';
+  const logs: string[] = [];
+  const original = console.log;
+  console.log = (...args: unknown[]) => {
+    logs.push(args.map((item) => String(item)).join(' '));
+  };
+  let fallback;
+  try {
+    fallback = guardG8Presence(preprod, onlyPreprodAdmin);
+  } finally {
+    console.log = original;
+  }
+  assert.equal(fallback.status, 'PASS');
+  assert.match(fallback.message, /QA_PREPROD_FACILITATOR_USER/);
+  assert.match(fallback.message, /QA_PREPROD_ADMIN_USER/);
+  assert.doesNotMatch(fallback.message, /password=/i);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0] ?? '', /Values are not printed/);
+  assert.doesNotMatch(logs[0] ?? '', /=/);
+
+  const partial = (name: string) => onlyPreprodAdmin(name) || name === 'QA_PREPROD_FACILITATOR_USER';
+  const half = guardG8Presence(preprod, partial);
+  assert.equal(half.status, 'BLOCK');
+  assert.match(half.message, /QA_PREPROD_FACILITATOR_PASSWORD/);
+
+  const onlyProdAdmin = (name: string) => name === 'QA_PROD_ADMIN_USER' || name === 'QA_PROD_ADMIN_PASSWORD';
+  const prodMissing = guardG8Presence(prod, onlyProdAdmin);
+  assert.equal(prodMissing.status, 'BLOCK');
+  assert.match(prodMissing.message, /QA_PROD_FACILITATOR_USER/);
+  assert.doesNotMatch(prodMissing.message, /using the pre-prod Admin/);
+
+  const facilitator = preprod.auth.roles.find((role) => role.id === 'facilitator');
+  assert.ok(facilitator);
+  const keys = ['QA_PREPROD_ADMIN_USER', 'QA_PREPROD_ADMIN_PASSWORD', 'QA_PREPROD_FACILITATOR_USER', 'QA_PREPROD_FACILITATOR_PASSWORD'];
+  const previous = new Map(keys.map((key) => [key, process.env[key]]));
+  const credentialLogs: string[] = [];
+  console.log = (...args: unknown[]) => {
+    credentialLogs.push(args.map((item) => String(item)).join(' '));
+  };
+  try {
+    delete process.env.QA_PREPROD_FACILITATOR_USER;
+    delete process.env.QA_PREPROD_FACILITATOR_PASSWORD;
+    process.env.QA_PREPROD_ADMIN_USER = 'fixture-admin-user';
+    process.env.QA_PREPROD_ADMIN_PASSWORD = 'fixture-admin-pass';
+    const creds = readRoleCredentials(preprod, facilitator);
+    assert.equal(creds.username, 'fixture-admin-user');
+    assert.equal(creds.password, 'fixture-admin-pass');
+    assert.equal(credentialLogs.some((line) => line.includes('fixture-admin')), false);
+    assert.match(credentialLogs.join('\n'), /QA_PREPROD_ADMIN_USER/);
+  } finally {
+    console.log = original;
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

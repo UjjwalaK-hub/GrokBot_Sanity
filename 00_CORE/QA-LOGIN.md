@@ -11,13 +11,13 @@
 | Key | Use |
 |---|---|
 | `base_url`, `allowed_hosts` | Where to start; host checks (guard G3) |
-| `auth.method` | `microsoft_sso` (default for both envs) or `email_password` |
+| `auth.method` | Pre-prod is `email_password` (confirmed 2026-12-06, no MFA for the test account). Prod stays `microsoft_sso` until its login path is confirmed. |
 | `auth.sso_button_text` | Button to click, e.g. "Sign in with Microsoft" |
 | `auth.sso_host` | Expected SSO host, `login.microsoftonline.com` |
 | `auth.username_env`, `auth.password_env` | **Names** of the env vars / vault keys holding credentials |
 | `auth.totp_secret_env` | Optional TOTP seed env var for automated MFA (empty means a human must do MFA) |
 | `auth.storage_state_path`, `auth.session_max_age_hours` | Session reuse |
-| `auth.login_page.*` | Expected login page texts (heading, email placeholder `you@bts.com`, "Sign in") |
+| `auth.login_page.*` | Pre-prod: heading "Sign in to your account", email label "Email address", button "Sign in". Prod values are still placeholders. |
 | `auth.post_login_url_pattern`, `auth.post_login_marker` | How to tell login worked |
 | `timeouts_ms.sso_redirect` | Max wait for the SSO round trip |
 
@@ -48,16 +48,17 @@ STEP 4  On the Microsoft pages (handle each if it appears; the order may vary):
           f. Error text such as "Your account or password is incorrect", "account locked",
              "You don't have access", AADSTS error codes → BLOCKED, reason AUTH-FAILED, S1, screenshot (password masked).
 STEP 5  Wait for the redirect back to base_url host (guard G3 on every hop).
-STEP 6  Signed-in check: URL matches post_login_url_pattern (if set) AND post_login_marker is visible (if set).
-        If neither is configured: the login page heading is gone and the host equals the base_url host.
-        The shipped pre-prod pattern also matches the login page, because that page is the base URL.
-        When post_login_marker is empty, also require the login heading to be gone.
+STEP 6  Signed-in check: URL matches post_login_url_pattern (if set) AND the signed-in marker is visible.
+        Pre-prod marker is the button "User menu" (getByRole). Its visible text is initials, so getByText does not match.
+        Pre-prod pattern is the admin home (`/`) after "Admin portal". The app chooser stays on `/login` and is not signed in.
+        Wait for the User menu button. The chooser may still be visible for a moment. Do not sleep.
+        The Facilitator app landing route is not confirmed, so that role stops before leaving the chooser.
         Check for 401/403 on the first app API calls → S1 if present.
 STEP 7  Save the session: write storageState to auth.storage_state_path (git-ignored, never committed or zipped).
 STEP 8  Guard G4 env cross-check. Screenshot "post-login". auth_result=OK.
 ```
 
-**Email/password fallback:** use it only if the ENV `auth.method` is `email_password`. Type `$<username_env>` into the field with placeholder `you@bts.com`, `$<password_env>` into "Password", then click "Sign in". Then go to STEP 6. Don't switch methods on your own.
+**Email/password:** use it when the ENV `auth.method` is `email_password` (pre-prod). Type `$<username_env>` into the textbox labelled "Email address", `$<password_env>` into the textbox labelled "Password", then click "Sign in". The URL stays on `/login` and shows "Choose your app". Admin clicks "Admin portal". Then go to STEP 6. Don't switch methods on your own.
 
 ## 3. MFA / passkey stop rule ("needs a human")
 
@@ -79,4 +80,4 @@ If Microsoft asks for anything a script can't do safely (passkey, Windows Hello,
 
 ## 5. Logout (used by PRD-001 and at the end of a run when required)
 
-Open the user menu → "Sign out" / "Log out" (TODO(user): confirm the control). Confirm the login page or Microsoft "You signed out" page appears. Logout **invalidates the saved storageState**, so delete the file afterwards, or log out last in the run.
+Open the "User menu" button, then the "Sign out" button (confirmed on pre-prod 2026-12-06). How a session expires on its own is still unconfirmed. Logout **invalidates the saved storageState**, so delete the file afterwards, or log out last in the run.

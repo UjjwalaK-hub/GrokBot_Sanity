@@ -13,7 +13,7 @@ export const STEP = {
   signInInvalid: 'I sign in as the {string} role with an invalid password',
   appChooser: 'the app chooser should route the {string} role correctly',
   dashboard: 'the dashboard should be rendered',
-  sidebar: 'each main sidebar item should open',
+  homeNav: 'each main home card and link should open',
   signOut: 'I sign out',
   sessionExpired: 'an expired session should return to the login URL',
   signInRejected: 'the sign-in should be rejected',

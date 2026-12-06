@@ -1,4 +1,6 @@
 import type { EnvConfig, SuiteMode } from '../config/types';
+import { resolveCredentialNames } from '../auth/credentials';
+import { confirmedLoginUrl } from '../pages/login.page';
 import { isUnconfirmed } from '../pages/locators';
 import type { ParsedStep, StepKind } from '../gherkin/parse';
 import { classifyStep } from './classify';
@@ -149,13 +151,13 @@ export function guardG3Navigation(env: EnvConfig, other: EnvConfig | null, nav: 
   }
   const host = hostnameOf(nav.url);
   if (!host) return block('G3', 'ON-URL-CHANGE', 'step', env.env_id === 'prod', `Unparseable URL`, 'S2');
-  if (nav.resourceType === 'document' && nav.isFirstDocument && !sameBaseUrl(nav.url, env.base_url)) {
+  if (nav.resourceType === 'document' && nav.isFirstDocument && !firstUrlAllowed(env, nav.url)) {
     return block(
       'G3',
       'ON-URL-CHANGE',
       'run',
       true,
-      `First URL must be the ENV base_url (${env.base_url}), got ${nav.url}`,
+      `First URL must be the ENV base_url (${env.base_url}) or its confirmed login URL, got ${nav.url}`,
     );
   }
   if (!hostIsAllowed(host, env)) {
@@ -327,9 +329,20 @@ export function guardG8Hygiene(root: string): GuardResult {
 }
 
 export function guardG8Presence(env: EnvConfig, isSet: (name: string) => boolean): GuardResult {
-  const roleNames = (env.auth.roles ?? []).flatMap((role) => [role.username_env, role.password_env]);
-  const required = [...new Set([env.auth.username_env, env.auth.password_env, ...roleNames])].filter((name) => name.length > 0);
-  const missing = required.filter((name) => !isSet(name));
+  const required = new Set<string>();
+  const notes: string[] = [];
+  const add = (name: string) => {
+    if (name.length > 0) required.add(name);
+  };
+  add(env.auth.username_env);
+  add(env.auth.password_env);
+  for (const role of env.auth.roles ?? []) {
+    const resolved = resolveCredentialNames(env, role, isSet);
+    if (resolved.fallback && resolved.note) notes.push(resolved.note);
+    add(resolved.usernameEnv);
+    add(resolved.passwordEnv);
+  }
+  const missing = [...required].filter((name) => !isSet(name));
   if (missing.length > 0) {
     return block(
       'G8',
@@ -339,7 +352,15 @@ export function guardG8Presence(env: EnvConfig, isSet: (name: string) => boolean
       `Missing credential env vars before login: ${missing.join(', ')}. Values are not printed.`,
     );
   }
-  return pass('G8', 'PRE-RUN', `Credential env vars are set: ${required.join(', ')}`);
+  for (const note of notes) console.log(note);
+  const suffix = notes.length > 0 ? ` ${notes.join(' ')}` : '';
+  return pass('G8', 'PRE-RUN', `Credential env vars are set: ${[...required].join(', ')}.${suffix}`);
+}
+
+function firstUrlAllowed(env: EnvConfig, url: string): boolean {
+  if (sameBaseUrl(url, env.base_url)) return true;
+  const login = confirmedLoginUrl(env);
+  return login !== null && sameBaseUrl(url, login);
 }
 
 export function guardG9(leftovers: string[]): GuardResult {
