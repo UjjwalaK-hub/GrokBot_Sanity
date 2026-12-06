@@ -8,11 +8,13 @@ import { loadEnv } from '../config/load-env';
 import { QaBlockedError } from '../runtime/errors';
 import { maskPasswordFields } from '../runtime/mask';
 import { classifySsoScreen, mfaRequiredMessage } from './classify-sso';
+import { readRoleCredentials } from './credentials';
 import { isSignedIn } from './signed-in';
 import { totpCode } from './totp';
 import type { RoleId } from '../config/types';
-import { confirmedLoginUrl } from '../pages/login.page';
-import { LOCATORS, LOGIN_CONTROL_TOKENS, locatorFor, loginControlsConfirmed, requireAll } from '../pages/locators';
+import { AppChooserPage } from '../pages/app-chooser.page';
+import { confirmedLoginUrl, LoginPage } from '../pages/login.page';
+import { LOCATORS, LOGIN_CONTROL_TOKENS, loginControlsConfirmed, locatorFor, requireAll } from '../pages/locators';
 import { MicrosoftLoginPage } from '../pages/microsoft-login.page';
 
 export function sessionIsFresh(file: string, maxAgeHours: number, now = Date.now()): boolean {
@@ -73,8 +75,9 @@ export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnl
     await page.context().clearCookies();
   }
 
-  const username = requiredSecret(role.username_env);
-  const password = requiredSecret(role.password_env);
+  const secrets = readRoleCredentials(env, role);
+  const username = secrets.username;
+  const password = secrets.password;
   const authFailures: string[] = [];
   const appHost = hostnameOf(env.base_url);
   page.on('response', (response) => {
@@ -98,9 +101,8 @@ export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnl
   }
 
   if (env.auth.method === 'email_password' && !options.ssoOnly) {
-    await locatorFor(page, LOCATORS.loginEmail).fill(username);
-    await locatorFor(page, LOCATORS.loginPassword).fill(password);
-    await locatorFor(page, LOCATORS.loginSubmit).click();
+    await new LoginPage(page).submitEmailPassword(env, username, password);
+    await new AppChooserPage(page).choose(role.id, env);
     await settleOnApp(page, env);
     assertAuthOk(authFailures);
     await saveStorageState(page.context(), storage);
@@ -110,9 +112,10 @@ export async function performLogin(page: Page, env: EnvConfig, options: { ssoOnl
     throw blocked('CONFIG', 'S1', `ENV auth.method is ${env.auth.method}; this step requires Microsoft SSO or email/password`, true);
   }
 
-  await locatorFor(page, LOCATORS.loginMicrosoft).click({ timeout: env.timeouts_ms.action });
+  await new LoginPage(page).clickMicrosoft(env);
   await page.waitForURL(/login\.microsoftonline\.com|login\.live\.com/, { timeout: env.timeouts_ms.sso_redirect }).catch(() => undefined);
-  await completeMicrosoftScreens(page, env, username, password, role.totp_secret_env);
+  await completeMicrosoftScreens(page, env, username, password, secrets.totpEnv);
+  await new AppChooserPage(page).choose(role.id, env);
   await settleOnApp(page, env);
   assertAuthOk(authFailures);
   await saveStorageState(page.context(), storage);
@@ -255,14 +258,13 @@ async function settleOnApp(page: Page, env: EnvConfig): Promise<void> {
   if (!host || host !== baseHost) {
     throw blocked('GUARD-G4', 'S1', `After login the host is ${host ?? 'unknown'}, expected ${baseHost ?? env.base_url}`, true);
   }
-  if (!(await isSignedIn(page, env))) {
+  try {
+    await locatorFor(page, LOCATORS.signedInMarker).waitFor({ state: 'visible', timeout: env.timeouts_ms.navigation });
+  } catch {
     throw blocked('AUTH-FAILED', 'S1', 'Sign-in did not reach a signed-in application page', true);
   }
-  if (env.auth.post_login_marker) {
-    const marker = page.getByText(env.auth.post_login_marker);
-    if (!(await marker.first().isVisible().catch(() => false))) {
-      throw blocked('GUARD-G4', 'S1', 'The environment marker is not visible after login', true);
-    }
+  if (!(await isSignedIn(page, env))) {
+    throw blocked('GUARD-G4', 'S1', 'After login the URL is not the confirmed admin home', true);
   }
 }
 
@@ -270,12 +272,6 @@ function assertAuthOk(authFailures: string[]): void {
   if (authFailures.length > 0) {
     throw blocked('APP-ERROR', 'S1', `Application returned ${authFailures.join(', ')} right after login`, true);
   }
-}
-
-function requiredSecret(name: string): string {
-  const value = process.env[name];
-  if (!value) throw blocked('GUARD-G8', 'S1', `Missing credential env var ${name}. The value is not printed.`, true);
-  return value;
 }
 
 function blocked(reasonCode: string, severity: 'S1' | 'S2', message: string, stopRun: boolean): QaBlockedError {

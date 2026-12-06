@@ -1,9 +1,12 @@
 import { createBdd } from 'playwright-bdd';
+import { expect } from '@playwright/test';
 import { performLogin } from '../auth/login-flow';
 import type { RoleId } from '../config/types';
 import { test } from '../fixtures';
 import { STEP } from '../gherkin/catalogue';
-import { CONFIG_GAPS, LOCATORS, LOGIN_CONTROL_TOKENS, requireAll, requireConfirmed } from '../pages/locators';
+import { urlPath } from '../guards/urls';
+import { AdminHomePage } from '../pages/admin-home.page';
+import { CONFIG_GAPS, LOCATORS, LOGIN_CONTROL_TOKENS, locatorFor, requireAll, requireConfirmed, ROUTES } from '../pages/locators';
 import { confirmedLoginUrl } from '../pages/login.page';
 import { QaBlockedError } from '../runtime/errors';
 import { runStep } from './support';
@@ -68,30 +71,37 @@ When(STEP.signInInvalid, async ({ qa }, role: string) => {
   }, 'S1');
 });
 
-Then(STEP.appChooser, async ({ qa }, role: string) => {
+Then(STEP.appChooser, async ({ page, qa }, role: string) => {
   await runStep(qa, `app chooser routes ${role}`, async () => {
     const id = roleId(role);
-    requireAll(id === 'admin'
-      ? [LOCATORS.appChooserAdmin, LOCATORS.landingAdmin]
-      : [LOCATORS.appChooserFacilitator, LOCATORS.landingFacilitator]);
+    if (id === 'facilitator') {
+      requireConfirmed(LOCATORS.landingFacilitator);
+      return;
+    }
+    requireAll([LOCATORS.appChooserAdmin, LOCATORS.signedInMarker, LOCATORS.dashboard]);
+    const path = urlPath(page.url());
+    if (path !== ROUTES.adminHome) throw new Error(`Admin landing path is ${path}; expected ${ROUTES.adminHome}`);
+    await expect(locatorFor(page, LOCATORS.signedInMarker)).toBeVisible({ timeout: qa.env.timeouts_ms.assertion });
   }, 'S1');
 });
 
-Then(STEP.dashboard, async ({ qa }) => {
+Then(STEP.dashboard, async ({ page, qa }) => {
   await runStep(qa, 'dashboard renders', async () => {
-    requireConfirmed(LOCATORS.dashboard);
+    await new AdminHomePage(page).expectDashboard(qa.env);
   }, 'S1');
 });
 
-Then(STEP.sidebar, async ({ qa }) => {
-  await runStep(qa, 'sidebar items open', async () => {
-    requireAll([LOCATORS.sidebarCommunication, LOCATORS.sidebarMediaManager, LOCATORS.sidebarRest]);
+Then(STEP.homeNav, async ({ page, qa }) => {
+  await runStep(qa, 'home cards and links open', async () => {
+    await new AdminHomePage(page).openMainNavigation(qa.env);
   }, 'S1');
 });
 
-When(STEP.signOut, async ({ qa }) => {
+When(STEP.signOut, async ({ page, qa }) => {
   await runStep(qa, 'sign out', async () => {
     requireConfirmed(LOCATORS.signOut);
+    await new AdminHomePage(page).signOut(qa.env);
+    qa.invalidateSession();
   }, 'S1');
 });
 

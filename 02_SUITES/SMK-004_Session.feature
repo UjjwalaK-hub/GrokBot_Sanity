@@ -1,5 +1,6 @@
 # Source: owner brief (smoke: logout and session expiry).
-# The sign-out control and the expiry mechanism are not confirmed.
+# Sign-out was confirmed on pre-prod 2026-12-06: open "User menu", then "Sign out".
+# How a session expires is still TODO_CONFIRM_LOCATOR, so these scenarios stay unverified.
 
 @SMK-004 @prod-safe @smoke @P1
 Feature: @smoke SMK-004 Sign-out and session expiry

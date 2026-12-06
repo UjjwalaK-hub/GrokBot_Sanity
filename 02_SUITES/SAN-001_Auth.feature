@@ -1,5 +1,6 @@
 # Source: owner brief (sanity: auth — valid, invalid, role-based access).
-# Login controls and the admin-only area are not confirmed.
+# Valid Admin sign-in controls were confirmed on pre-prod 2026-12-06.
+# The invalid-password message and the admin-only area are still TODO_CONFIRM_LOCATOR.
 
 @SAN-001 @prod-safe @sanity @P1
 Feature: @sanity SAN-001 Authentication
@@ -9,7 +10,7 @@ Feature: @sanity SAN-001 Authentication
     And all QA guards pass for the current environment
 
   @S1 @admin
-  Scenario: UNVERIFIED - needs confirmation — valid Admin sign-in
+  Scenario: valid Admin sign-in
     When I sign in as the "admin" role
     Then the app chooser should route the "admin" role correctly
 

@@ -6,7 +6,7 @@ import { loadEnv } from '../src/config/load-env';
 import { repoRoot } from '../src/config/paths';
 import { isRealNotificationSend } from '../src/guards/classify';
 import { guardG2Suite, guardProdWrite } from '../src/guards/guards';
-import { CONFIG_GAPS, describeLocator, LOCATORS } from '../src/pages/locators';
+import { CONFIG_GAPS, describeLocator, LOCATORS, loginControlsConfirmed } from '../src/pages/locators';
 import { criticalFailureCount, verdictLine } from '../src/report/summary';
 import { runCleanup } from '../src/runtime/cleanup';
 import { entityName, prefixForTag, staleNames } from '../src/runtime/names';
@@ -94,6 +94,7 @@ test('notification sends are refused and confirmed locators stay role, test id, 
     method: 'getByRole',
     role: 'button',
     name: 'example',
+    exact: true,
   });
   assert.deepEqual(describeLocator({ state: 'confirmed', by: 'testid', testId: 'example' }), {
     method: 'getByTestId',
@@ -102,6 +103,7 @@ test('notification sends are refused and confirmed locators stay role, test id, 
   assert.deepEqual(describeLocator({ state: 'confirmed', by: 'label', name: 'example' }), {
     method: 'getByLabel',
     name: 'example',
+    exact: true,
   });
 });
 
@@ -114,6 +116,65 @@ test('the summary verdict names HEALTHY and UNSTABLE', () => {
     { suite_id: 'SAN-004', status: 'FAIL' },
   ] as ScenarioResult[];
   assert.equal(criticalFailureCount(scenarios), 1);
+});
+
+test('preprod login and admin home locators are confirmed and prod placeholders stay', () => {
+  const assumptions = readFileSync(join(repoRoot(), 'ASSUMPTIONS.md'), 'utf8');
+  const confirmed = assumptions.split('## Confirmed on pre-prod 2026-12-06')[1]?.split('## ')[0] ?? '';
+  const open = assumptions.split('## Open Items')[1] ?? '';
+  assert.match(confirmed, /Sign in to your account/);
+  assert.match(confirmed, /Choose your app/);
+  assert.match(confirmed, /User menu/);
+  assert.match(confirmed, /\/open-facilitator/);
+  assert.doesNotMatch(open, /login page heading/);
+  assert.doesNotMatch(open, /main sidebar item/);
+  assert.match(open, /landing route after the Facilitator app chooser selection/);
+  assert.match(open, /page content after the Library card \(\/media\)/);
+
+  const preprod = loadEnv(repoRoot(), 'preprod');
+  const prod = loadEnv(repoRoot(), 'prod');
+  assert.equal(preprod.auth.method, 'email_password');
+  assert.equal(preprod.auth.login_page.heading_text, 'Sign in to your account');
+  assert.equal(preprod.auth.login_page.email_placeholder, 'Email address');
+  assert.equal(preprod.auth.login_page.sign_in_button_text, 'Sign in');
+  assert.equal(preprod.auth.sso_button_text, 'Sign in with Microsoft');
+  assert.equal(preprod.auth.post_login_marker, 'User menu');
+  const pattern = new RegExp(preprod.auth.post_login_url_pattern);
+  assert.equal(pattern.test('https://admintest.bts-studio.com/'), true);
+  assert.equal(pattern.test('https://admintest.bts-studio.com'), true);
+  assert.equal(pattern.test('https://admintest.bts-studio.com/login'), false);
+  assert.equal(pattern.test('https://admintest.bts-studio.com/media'), false);
+  assert.match(prod.auth.login_page.heading_text, /^TODO_CONFIRM_LOCATOR:/);
+  assert.match(prod.auth.sso_button_text, /^TODO_CONFIRM_LOCATOR:/);
+  assert.match(prod.auth.post_login_url_pattern, /^TODO_CONFIRM_LOCATOR:/);
+  assert.match(prod.auth.post_login_marker, /^TODO_CONFIRM_LOCATOR:/);
+  assert.match(prod.auth.login_path, /^TODO_CONFIRM_LOCATOR:/);
+  assert.equal(prod.auth.method, 'microsoft_sso');
+
+  assert.equal(loginControlsConfirmed(), true);
+  assert.equal(LOCATORS.landingFacilitator.state, 'unconfirmed');
+  assert.equal(LOCATORS.sessionExpiry.state, 'unconfirmed');
+  assert.equal(LOCATORS.invalidLoginError.state, 'unconfirmed');
+  assert.equal(LOCATORS.prodLoginPath.state, 'unconfirmed');
+  assert.equal(LOCATORS.libraryDestination.state, 'unconfirmed');
+  const submit = LOCATORS.loginSubmit;
+  const email = LOCATORS.loginEmail;
+  const microsoft = LOCATORS.loginMicrosoft;
+  const clients = LOCATORS.dashboard;
+  const library = LOCATORS.homeLibrary;
+  assert.equal(submit.state, 'confirmed');
+  assert.equal(email.state, 'confirmed');
+  assert.equal(microsoft.state, 'confirmed');
+  assert.equal(clients.state, 'confirmed');
+  assert.equal(library.state, 'confirmed');
+  if (submit.state !== 'confirmed' || email.state !== 'confirmed' || microsoft.state !== 'confirmed' || clients.state !== 'confirmed' || library.state !== 'confirmed') {
+    return;
+  }
+  assert.deepEqual(describeLocator(submit), { method: 'getByRole', role: 'button', name: 'Sign in', exact: true });
+  assert.deepEqual(describeLocator(email), { method: 'getByLabel', name: 'Email address', exact: true });
+  assert.deepEqual(describeLocator(microsoft), { method: 'getByRole', role: 'button', name: 'Sign in with Microsoft', exact: true });
+  assert.deepEqual(describeLocator(clients), { method: 'getByRole', role: 'heading', name: 'Clients', exact: true, level: 2 });
+  assert.deepEqual(describeLocator(library), { method: 'getByRole', role: 'link', name: 'Library', exact: false });
 });
 
 test('Open Items lists every unconfirmed locator and config gap', () => {

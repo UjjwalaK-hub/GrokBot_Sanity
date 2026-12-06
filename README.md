@@ -2,7 +2,7 @@
 
 Smoke and sanity suite for BTS Studio (Experience Cloud 2.0, with legacy Momenta). Playwright and playwright-bdd read `01_ENV`, `02_SUITES`, and `03_ORCHESTRATOR/SUITE-REGISTRY.yaml`.
 
-Nothing in this repository has been executed against the live app. Controls the owner has not confirmed are `TODO_CONFIRM_LOCATOR` placeholders in the page objects and in [ASSUMPTIONS.md](ASSUMPTIONS.md). Scenarios that depend on them are titled `UNVERIFIED - needs confirmation` and finish **BLOCKED**, not failed.
+Nothing in this repository has been executed against the live app. Login, the app chooser, and the admin home confirmed on pre-prod on 2026-12-06 are listed in [ASSUMPTIONS.md](ASSUMPTIONS.md). Every other control the owner has not confirmed is still a `TODO_CONFIRM_LOCATOR` placeholder. Scenarios that depend on a placeholder are titled `UNVERIFIED - needs confirmation` and finish **BLOCKED**, not failed. Production config is unchanged and stays blocked.
 
 `@orchestration` is reserved. It is not a suite. Its data prefix, `AUTO_ORCH_<timestamp>`, is already registered next to `AUTO_SMOKE_<timestamp>`.
 
@@ -24,8 +24,8 @@ Create GitHub Environments named `preprod` and `prod` and store these there. TOT
 
 | Name | Required for |
 |---|---|
-| `QA_PREPROD_ADMIN_USER` / `QA_PREPROD_ADMIN_PASSWORD` | Pre-prod Admin |
-| `QA_PREPROD_FACILITATOR_USER` / `QA_PREPROD_FACILITATOR_PASSWORD` | Pre-prod Facilitator |
+| `QA_PREPROD_ADMIN_USER` / `QA_PREPROD_ADMIN_PASSWORD` | Pre-prod Admin. Also used for Facilitator on pre-prod when the Facilitator pair below is unset. |
+| `QA_PREPROD_FACILITATOR_USER` / `QA_PREPROD_FACILITATOR_PASSWORD` | Pre-prod Facilitator. Optional on pre-prod: when both are unset, Facilitator sign-in uses the Admin pair. The run logs that fallback and does not print the values. Prod does not fall back; both prod roles must be set. |
 | `QA_PREPROD_ADMIN_TOTP` / `QA_PREPROD_FACILITATOR_TOTP` | Optional TOTP seeds |
 | `QA_PROD_ADMIN_USER` / `QA_PROD_ADMIN_PASSWORD` | Prod Admin, once the prod URL exists |
 | `QA_PROD_FACILITATOR_USER` / `QA_PROD_FACILITATOR_PASSWORD` | Prod Facilitator |
